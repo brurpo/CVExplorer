@@ -349,11 +349,11 @@ const CHAVE_PREFERENCIAS = 'cvexplorer:previa3d';
 
 // Exposição em stops (EV): 0 EV = fator 1. O slider guarda centésimos de EV e o
 // renderer recebe o fator linear, que é o que o tone mapping espera.
-const EV_MIN = -4;
-const EV_MAX = 4;
+const EV_MIN = -12;
+const EV_MAX = 12;
 const limitarEv = (ev) => Math.min(EV_MAX, Math.max(EV_MIN, ev));
 const fatorDeEv = (ev) => 2 ** ev;
-const evDeFator = (fator) => Math.log2(Math.max(1e-4, Number(fator) || 1));
+const evDeFator = (fator) => Math.log2(Math.max(2 ** EV_MIN, Number(fator) || 1));
 const formatarEv = (ev) => {
   const arredondado = Math.abs(ev) < 0.05 ? 0 : ev;
   const texto = `${arredondado > 0 ? '+' : ''}${arredondado.toFixed(1).replace('.', ',')}`;

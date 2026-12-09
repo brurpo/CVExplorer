@@ -1563,12 +1563,12 @@ body[data-modo="previa"] {
 }
 
 .previa-campo input[type="range"] {
-  width: 90px;
+  width: 150px;
   accent-color: var(--accent);
 }
 
 .previa-exposicao-valor {
-  min-width: 52px;
+  min-width: 62px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   text-align: right;

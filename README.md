@@ -275,7 +275,7 @@ No estilo do Explorer, sem lista de projetos:
   dentro dele. O `.tx` do maketx guarda os mesmos valores HDR num TIFF (ou EXR) tiled: o app converte
   uma vez para `.hdr`/`.exr` num cache em `%LOCALAPPDATA%\CVExplorer\hdri`, então o sol do panorama
   continua acima de 1 e o **ACES** tem o que comprimir. A cena renderiza com **ACES** (HDR linear,
-  sRGB na saída) e **exposição em EV**, com
+  sRGB na saída) e **exposição em EV de −12 a +12** em passos de 0,1, com
   leitura do valor e botão **0 EV** para voltar ao padrão. Na prévia 3D, três referências ficam fixas
   à direita do quadro para conferir reflexo, exposição e cor sem sair do enquadramento: a esfera
   **cromo** (espelho exato do cubemap), a esfera **cinza** (difusa, ~18% de refletância) e um
