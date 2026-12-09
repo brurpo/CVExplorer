@@ -273,9 +273,13 @@ No estilo do Explorer, sem lista de projetos:
   Noite, Neve — nada é baixado), **Carregar HDRI…** para um `.hdr`/`.exr` do usuário e o botão
   **Ver como ambiente**, que abre a imagem atual como panorama lat-long (equiretangular) com a câmera
   dentro dele. A cena renderiza com **ACES** (HDR linear, sRGB na saída) e **exposição em EV**, com
-  leitura do valor e botão **0 EV** para voltar ao padrão. Na prévia 3D, duas esferas de
-  referência — **cromo** e **cinza** — ficam fixas à direita do quadro para conferir reflexo e
-  iluminação sem sair do enquadramento.
+  leitura do valor e botão **0 EV** para voltar ao padrão. Na prévia 3D, três referências ficam fixas
+  à direita do quadro para conferir reflexo, exposição e cor sem sair do enquadramento: a esfera
+  **cromo** (espelho exato do cubemap), a esfera **cinza** (difusa, ~18% de refletância) e um
+  **cartão ColorChecker de 24 quadros**, de frente para a câmera. Esferas e cartão não usam o PMREM do
+  modelo: a luz vem de um mapa de irradiância convoluído por cosseno, então a resposta difusa bate
+  com a de um path tracer — e o cartão mostra o albedo de cada quadro multiplicado por essa mesma
+  luz.
 - **Pré-visualização lateral sempre no lugar**: o painel abre junto com o app e fica visível (com
   estado vazio) até você recolher — pelo **⟩** do painel ou pelo botão no topo. Nada de abrir/fechar
   sozinho: era isso que roubava largura da grade e fazia o duplo clique acertar outro arquivo

@@ -19,7 +19,7 @@ import * as previaPdf from './previaPdf.js';
 // a aparência do HDRI sem ninguém perceber.
 THREE.ColorManagement.enabled = true;
 
-// Shaders das esferas de referência. Usam ACES e sRGB próprios (o material é um
+// Shaders dos elementos de referência. Usam ACES e sRGB próprios (o material é um
 // ShaderMaterial, então o renderer não injeta o tone mapping automaticamente).
 const SHADER_MUNDO = `
   varying vec3 vNormalW;
@@ -28,6 +28,18 @@ const SHADER_MUNDO = `
   void main() {
     vec4 mundo = modelMatrix * vec4(position, 1.0);
     vPosW = mundo.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * mundo;
+  }
+`;
+
+const SHADER_MUNDO_UV = `
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    vec4 mundo = modelMatrix * vec4(position, 1.0);
     vNormalW = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * mundo;
   }
@@ -115,6 +127,86 @@ const SHADER_CINZA = `
     gl_FragColor = vec4(linearToSrgb(acesFilmic(uAlbedo * prefil)), 1.0);
   }
 `;
+
+const SHADER_CARTAO = `
+  uniform sampler2D uCartao;
+  uniform sampler2D uIrradiancia;
+  uniform float uTemAmbiente;
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+
+  ${SHADER_ACES}
+
+  // A textura do cartão é sRGB (foi desenhada em canvas): decodificar aqui mantém o
+  // albedo igual ao de uma carta física, sem depender do formato interno da textura.
+  vec3 srgbParaLinear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+  }
+
+  void main() {
+    vec3 albedo = srgbParaLinear(texture2D(uCartao, vUv).rgb);
+    vec3 prefil = vec3(0.5);
+
+    if (uTemAmbiente > 0.5) {
+      vec3 n = normalize(vNormalW);
+      vec2 uv = vec2(
+        atan(n.z, n.x) / (2.0 * PI) + 0.5,
+        asin(clamp(n.y, -1.0, 1.0)) / PI + 0.5
+      );
+      prefil = texture2D(uIrradiancia, uv).rgb;
+    }
+
+    // Cartão deitado de frente para a câmera: mesma conta da esfera cinza, com o
+    // albedo de cada quadro no lugar do cinza.
+    gl_FragColor = vec4(linearToSrgb(acesFilmic(albedo * prefil)), 1.0);
+  }
+`;
+
+// 24 quadros do ColorChecker clássico, em sRGB, na ordem do cartão (linha a linha).
+const CORES_CARTAO = [
+  [115, 82, 68], [194, 150, 130], [98, 122, 157], [87, 108, 67], [133, 128, 177], [103, 189, 170],
+  [214, 126, 44], [80, 91, 166], [193, 90, 99], [94, 60, 108], [157, 188, 64], [224, 163, 46],
+  [56, 61, 150], [70, 148, 73], [175, 54, 60], [231, 199, 31], [187, 86, 149], [8, 133, 161],
+  [243, 243, 242], [200, 200, 200], [160, 160, 160], [122, 122, 121], [85, 85, 85], [52, 52, 52],
+];
+
+/**
+ * Cartão de cores desenhado em canvas: o albedo de cada quadro vem daqui e a luz vem
+ * do mapa de irradiância, então o cartão responde ao ambiente como o resto da cena
+ * (não é uma figura colada na tela).
+ */
+function criarTexturaCartao() {
+  const colunas = 6;
+  const linhas = 4;
+  const celula = 64;
+  const vao = 6;
+  const margem = 26;
+  const largura = margem * 2 + colunas * celula + (colunas - 1) * vao;
+  const altura = margem * 2 + linhas * celula + (linhas - 1) * vao;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = largura;
+  canvas.height = altura;
+  const ctx = canvas.getContext('2d');
+
+  // Corpo do cartão e um aro fino, como nas cartas de plástico.
+  ctx.fillStyle = '#151518';
+  ctx.fillRect(0, 0, largura, altura);
+  ctx.strokeStyle = '#33343a';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, largura - 4, altura - 4);
+
+  CORES_CARTAO.forEach((cor, indice) => {
+    const coluna = indice % colunas;
+    const linha = Math.floor(indice / colunas);
+    ctx.fillStyle = `rgb(${cor[0]}, ${cor[1]}, ${cor[2]})`;
+    ctx.fillRect(margem + coluna * (celula + vao), margem + linha * (celula + vao), celula, celula);
+  });
+
+  const textura = new THREE.CanvasTexture(canvas);
+  textura.colorSpace = THREE.NoColorSpace;
+  return textura;
+}
 
 /**
  * Prévia rápida: uma janela mínima com o item escolhido (barra de espaço no explorador).
@@ -601,10 +693,11 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
   const camera = new THREE.PerspectiveCamera(40, largura / altura, 0.0001, 10000);
 
-  // ---- esferas de referência (cromo e cinza), fixas à direita ----
-  // Cena separada desenhada por cima (clearDepth): as esferas não orbitam com o
-  // modelo nem somem atrás dele. A câmera do overlay acompanha o giro da câmera
-  // principal, então o cromo reflete a direção que está sendo olhada.
+  // ---- referências fixas à direita: cromo, cinza e o cartão de cores ----
+  // Cena separada desenhada por cima (clearDepth): elas não orbitam com o modelo nem
+  // somem atrás dele. A câmera do overlay acompanha o giro da câmera principal, então
+  // o cromo reflete a direção que está sendo olhada e o cartão recebe a luz do lado
+  // para onde a vista aponta.
   const cenaBolas = new THREE.Scene();
   const cameraBolas = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   const grupoBolas = new THREE.Group();
@@ -640,9 +733,28 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
   const bolaCromo = new THREE.Mesh(geometriaBola, materialCromo);
   const bolaCinza = new THREE.Mesh(geometriaBola, materialCinza);
-  bolaCromo.position.y = 0.28;
-  bolaCinza.position.y = -0.28;
+  bolaCromo.position.y = 0.42;
+  bolaCinza.position.y = 0.02;
   grupoBolas.add(bolaCromo, bolaCinza);
+
+  // Cartão de cores: um plano virado para a câmera (normal = frente da vista), com o
+  // albedo dos 24 quadros no lugar do cinza da esfera.
+  const texturaCartao = criarTexturaCartao();
+  const materialCartao = new THREE.ShaderMaterial({
+    uniforms: { ...uniformesBolas, uCartao: { value: texturaCartao } },
+    vertexShader: SHADER_MUNDO_UV,
+    fragmentShader: SHADER_CARTAO,
+    toneMapped: false,
+  });
+
+  const ALTURA_CARTAO = 0.46;
+  const geometriaCartao = new THREE.PlaneGeometry(
+    ALTURA_CARTAO * (texturaCartao.image.width / texturaCartao.image.height),
+    ALTURA_CARTAO,
+  );
+  const cartaoCores = new THREE.Mesh(geometriaCartao, materialCartao);
+  cartaoCores.position.y = -0.64;
+  grupoBolas.add(cartaoCores);
 
   // Cubemap em resolução cheia (espelho exato) e mapa de irradiância convoluído
   // por cosseno (difusa). O PMREM do modelo não é usado nas esferas.
@@ -951,6 +1063,9 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     geometriaBola.dispose();
     bolaCromo.material.dispose();
     bolaCinza.material.dispose();
+    geometriaCartao.dispose();
+    materialCartao.dispose();
+    texturaCartao.dispose();
     renderizador.dispose();
     alvos.forEach((grupo) => {
       grupo.traverse?.((filho) => {
