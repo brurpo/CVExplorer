@@ -14,6 +14,11 @@ import * as controlesVideo from './controlesVideo.js';
 import * as saidaAudio from './saidaAudio.js';
 import * as previaPdf from './previaPdf.js';
 
+// ACES trabalha em luz linear e o renderer converte para sRGB na saída. O three r169
+// já liga a gestão de cor; deixar explícito evita que uma configuração global mude
+// a aparência do HDRI sem ninguém perceber.
+THREE.ColorManagement.enabled = true;
+
 /**
  * Prévia rápida: uma janela mínima com o item escolhido (barra de espaço no explorador).
  * Imagem, vídeo, modelo 3D ou a mesma imagem aberta como ambiente lat-long.
@@ -27,6 +32,19 @@ let atual = null;
 const raiz = () => document.getElementById('previa-rapida-corpo');
 const CHAVE_PREFERENCIAS = 'cvexplorer:previa3d';
 
+// Exposição em stops (EV): 0 EV = fator 1. O slider guarda centésimos de EV e o
+// renderer recebe o fator linear, que é o que o tone mapping espera.
+const EV_MIN = -4;
+const EV_MAX = 4;
+const limitarEv = (ev) => Math.min(EV_MAX, Math.max(EV_MIN, ev));
+const fatorDeEv = (ev) => 2 ** ev;
+const evDeFator = (fator) => Math.log2(Math.max(1e-4, Number(fator) || 1));
+const formatarEv = (ev) => {
+  const arredondado = Math.abs(ev) < 0.05 ? 0 : ev;
+  const texto = `${arredondado > 0 ? '+' : ''}${arredondado.toFixed(1).replace('.', ',')}`;
+  return t('previa.exposicaoValor', { ev: texto });
+};
+
 let preferencias = { ambiente: 'estudio', exposicao: 1 };
 try {
   const salvo = JSON.parse(localStorage.getItem(CHAVE_PREFERENCIAS) ?? 'null');
@@ -34,6 +52,7 @@ try {
 } catch {
   // preferências antigas inválidas: segue no padrão
 }
+preferencias.exposicao = fatorDeEv(limitarEv(evDeFator(preferencias.exposicao)));
 
 const salvarPreferencias = () => localStorage.setItem(CHAVE_PREFERENCIAS, JSON.stringify(preferencias));
 
@@ -128,12 +147,24 @@ function prepararBarra() {
   const seletor = document.getElementById('previa-ambiente');
   const hdri = document.getElementById('previa-hdri');
   const exposicao = document.getElementById('previa-exposicao');
+  const exposicaoValor = document.getElementById('previa-exposicao-valor');
+  const exposicaoReset = document.getElementById('previa-exposicao-reset');
   const campoExposicao = document.getElementById('previa-exposicao-campo');
   const latlong = document.getElementById('previa-latlong');
   const dica = document.querySelector('.previa-rapida-dica');
 
   const eh3d = atual.categoria === 'modelo3d';
   const ehImagem = atual.categoria !== 'modelo3d' && atual.categoria !== 'video';
+  // Exposição só existe onde há renderer: modelos, splats e o ambiente lat-long.
+  const podeExpor = eh3d || atual.modo === 'ambiente';
+
+  /** Reflete o fator salvo no slider (EV), no texto e no botão de reset. */
+  const atualizarExposicaoUi = () => {
+    const ev = limitarEv(evDeFator(preferencias.exposicao));
+    if (exposicao) exposicao.value = String(Math.round(ev * 10) * 10);
+    if (exposicaoValor) exposicaoValor.textContent = formatarEv(ev);
+    if (exposicaoReset) exposicaoReset.disabled = Math.abs(preferencias.exposicao - 1) < 1e-6;
+  };
 
   if (seletor && seletor.options.length === 0) {
     for (const preset of ambiente.PRESETS) {
@@ -157,8 +188,9 @@ function prepararBarra() {
   }
 
   if (hdri) hdri.hidden = !eh3d;
-  if (campoExposicao) campoExposicao.hidden = !eh3d && !ehImagem;
-  if (exposicao) exposicao.value = String(Math.round(preferencias.exposicao * 100));
+  if (campoExposicao) campoExposicao.hidden = !podeExpor;
+  if (exposicaoReset) exposicaoReset.hidden = !podeExpor;
+  atualizarExposicaoUi();
 
   if (dica) {
     dica.dataset.original ??= dica.textContent;
@@ -214,9 +246,20 @@ function prepararBarra() {
 
   if (exposicao) {
     exposicao.oninput = () => {
-      preferencias.exposicao = Number(exposicao.value) / 100;
+      const ev = limitarEv(Number(exposicao.value) / 100);
+      preferencias.exposicao = fatorDeEv(ev);
       salvarPreferencias();
+      atualizarExposicaoUi();
       atual?.aplicarExposicao?.(preferencias.exposicao);
+    };
+  }
+
+  if (exposicaoReset) {
+    exposicaoReset.onclick = () => {
+      preferencias.exposicao = 1;
+      salvarPreferencias();
+      atualizarExposicaoUi();
+      atual?.aplicarExposicao?.(1);
     };
   }
 }
@@ -443,6 +486,8 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
   renderizador.setPixelRatio(window.devicePixelRatio || 1);
   renderizador.setSize(largura, altura, false);
   renderizador.setClearColor(0x121316, 1);
+  // Pipeline correto para ACES: texturas HDR entram lineares, o tone mapping
+  // expõe em luz linear e a saída é convertida para sRGB pelo renderer.
   renderizador.outputColorSpace = THREE.SRGBColorSpace;
   renderizador.toneMapping = THREE.ACESFilmicToneMapping;
   renderizador.toneMappingExposure = preferencias.exposicao;
@@ -458,6 +503,48 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
   cena.add(ambienteLuz, principal, preenchimento);
 
   const camera = new THREE.PerspectiveCamera(40, largura / altura, 0.0001, 10000);
+
+  // ---- esferas de referência (cromo e cinza), fixas à direita ----
+  // Cena separada desenhada por cima (clearDepth): as esferas não orbitam com o
+  // modelo nem somem atrás dele. A câmera do overlay acompanha o giro da câmera
+  // principal, então o cromo reflete a direção que está sendo olhada.
+  const cenaBolas = new THREE.Scene();
+  const cameraBolas = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  const grupoBolas = new THREE.Group();
+  grupoBolas.position.z = -3;
+  cameraBolas.add(grupoBolas);
+  cenaBolas.add(cameraBolas);
+
+  const RAIO_BOLA = 0.16;
+  const geometriaBola = new THREE.SphereGeometry(RAIO_BOLA, 48, 32);
+  const bolaCromo = new THREE.Mesh(geometriaBola, new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    metalness: 1,
+    roughness: 0.03,
+    envMapIntensity: 1,
+  }));
+  const bolaCinza = new THREE.Mesh(geometriaBola, new THREE.MeshStandardMaterial({
+    color: 0x7a7a7a,
+    metalness: 0,
+    roughness: 0.55,
+    envMapIntensity: 1,
+  }));
+  bolaCromo.position.y = 0.28;
+  bolaCinza.position.y = -0.28;
+  grupoBolas.add(bolaCromo, bolaCinza);
+  // Sem ambiente as esferas ficariam invisíveis; um restinho de luz mantém a leitura.
+  cenaBolas.add(new THREE.AmbientLight(0xffffff, 0.12));
+
+  const ajustarCameraBolas = () => {
+    const aspecto = camera.aspect || 1;
+    cameraBolas.left = -aspecto;
+    cameraBolas.right = aspecto;
+    cameraBolas.top = 1;
+    cameraBolas.bottom = -1;
+    cameraBolas.updateProjectionMatrix();
+    grupoBolas.position.x = Math.max(0.2, aspecto - 0.3);
+  };
+  ajustarCameraBolas();
 
   // A órbita é um quaternion, não azimute/elevação: com ângulos esféricos a câmera
   // atravessa o polo e o mundo "vira" de lado. Com o giro acumulado (yaw no eixo
@@ -483,6 +570,18 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     camera.updateMatrixWorld();
     for (const acao of antesDoDesenho) acao();
     renderizador.render(cena, camera);
+
+    // Overlay das esferas: acompanha a câmera e preserva a cor já desenhada,
+    // limpando só a profundidade.
+    cameraBolas.position.copy(camera.position);
+    cameraBolas.quaternion.copy(camera.quaternion);
+    cameraBolas.updateMatrixWorld();
+
+    const autoLimpar = renderizador.autoClear;
+    renderizador.autoClear = false;
+    renderizador.clearDepth();
+    renderizador.render(cenaBolas, cameraBolas);
+    renderizador.autoClear = autoLimpar;
   };
 
   const redimensionar = () => {
@@ -491,14 +590,31 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     renderizador.setSize(l, a, false);
     camera.aspect = l / a;
     camera.updateProjectionMatrix();
+    ajustarCameraBolas();
     aplicarCamera();
   };
 
   window.addEventListener('resize', redimensionar);
 
-  // ---- mouse: esquerdo orbita, meio desloca, direito/roda aproxima ----
+  // ---- mouse: esquerdo orbita, meio desloca, direito/roda dá zoom ----
   let botao = -1;
   let anterior = { x: 0, y: 0 };
+
+  /**
+   * Zoom em pixels de arraste. No modelo mexe na distância; no panorama (que fica
+   * dentro da esfera) mexe no FOV — a distância ali é fixa e não mudaria nada.
+   */
+  const aplicarZoom = (deltaPx) => {
+    if (!Number.isFinite(deltaPx) || deltaPx === 0) return;
+
+    const fator = Math.exp(deltaPx * 0.006);
+    if (panorama) {
+      camera.fov = Math.min(110, Math.max(15, camera.fov * fator));
+      camera.updateProjectionMatrix();
+    } else {
+      distancia = Math.min(raioModelo * 50, Math.max(raioModelo * 0.05, distancia * fator));
+    }
+  };
 
   canvas.addEventListener('pointerdown', (evento) => {
     botao = evento.button;
@@ -525,8 +641,9 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
       const cima = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
       orbita.alvo.addScaledVector(direita, -dx * escala);
       orbita.alvo.addScaledVector(cima, dy * escala);
-    } else if (!panorama) {
-      distancia = Math.max(raioModelo * 0.05, distancia + dy * raioModelo * 0.006);
+    } else {
+      // Direito (2) e qualquer outro botão: arrastar em qualquer eixo dá zoom.
+      aplicarZoom(dx + dy);
     }
 
     aplicarCamera();
@@ -541,10 +658,8 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
   canvas.addEventListener('pointerleave', soltar);
   canvas.addEventListener('wheel', (evento) => {
     evento.preventDefault();
-    if (!panorama) {
-      distancia = Math.max(raioModelo * 0.05, Math.min(raioModelo * 50, distancia * (1 + Math.sign(evento.deltaY) * 0.12)));
-      aplicarCamera();
-    }
+    aplicarZoom(Math.sign(evento.deltaY) * 18);
+    aplicarCamera();
   }, { passive: false });
   canvas.addEventListener('mousedown', (evento) => evento.preventDefault());
   canvas.addEventListener('contextmenu', (evento) => evento.preventDefault());
@@ -577,6 +692,12 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
       aplicarCamera();
     },
     definirPanorama(textura) {
+      // Imagem comum vira sRGB antes de alimentar PMREM e o fundo; HDR/EXR já
+      // chegam lineares dos loaders.
+      if (textura.colorSpace === THREE.NoColorSpace) {
+        textura.colorSpace = THREE.SRGBColorSpace;
+      }
+
       texturaPanorama = textura;
       panorama = true;
       distancia = 0.0001;
@@ -584,12 +705,14 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
       camera.updateProjectionMatrix();
       cena.background = textura;
       cena.remove(principal, preenchimento, ambienteLuz);
+      contexto.definirAmbiente(ambiente.ambienteDeImagem(renderizador, textura));
       aplicarCamera();
     },
     definirAmbiente(gerado) {
       if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
       ambienteGerado = gerado;
       cena.environment = gerado.textura;
+      cenaBolas.environment = gerado.textura;
       aplicarCamera();
     },
     aoRedimensionar(acao) {
@@ -626,6 +749,7 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
     if (preferencias.ambiente === 'nenhum') {
       cena.environment = null;
+      cenaBolas.environment = null;
       cena.background = new THREE.Color(0x121316);
       aplicarCamera();
       return;
@@ -671,6 +795,9 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
       }
     });
     if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
+    geometriaBola.dispose();
+    bolaCromo.material.dispose();
+    bolaCinza.material.dispose();
     renderizador.dispose();
     alvos.forEach((grupo) => {
       grupo.traverse?.((filho) => {

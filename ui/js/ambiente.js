@@ -120,6 +120,12 @@ export async function carregarHdri(url, extensao) {
  * atrás de tudo e a câmera orbitando dá a sensação de estar dentro dele.
  */
 export function ambienteDeImagem(renderizador, textura) {
+  // Foto comum (PNG/JPEG) é sRGB; HDR/EXR já vêm lineares dos loaders. Sem isso o
+  // PMREM trataria a foto como linear e o reflexo ficaria lavado.
+  if (textura.colorSpace === THREE.NoColorSpace) {
+    textura.colorSpace = THREE.SRGBColorSpace;
+  }
+
   textura.mapping = THREE.EquirectangularReflectionMapping;
 
   const gerador = new THREE.PMREMGenerator(renderizador);

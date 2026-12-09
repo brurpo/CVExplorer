@@ -1567,6 +1567,13 @@ body[data-modo="previa"] {
   accent-color: var(--accent);
 }
 
+.previa-exposicao-valor {
+  min-width: 52px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .previa-btn {
   height: 22px;
   padding: 0 8px;

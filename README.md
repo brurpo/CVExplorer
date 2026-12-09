@@ -238,7 +238,7 @@ No estilo do Explorer, sem lista de projetos:
 - **Prévia rápida com a barra de espaço**: `Espaço` abre o item selecionado (ou o último, se houver
   vários) numa janela mínima, só com o nome e a mídia. Imagem, vídeo (sempre **em loop**) e **modelo
   3D** — no 3D, arrastar com o **esquerdo orbita**, com o **meio desloca** e com o **direito (ou a
-  roda) aproxima**. A órbita não tem trava de elevação: dá para passar por cima dos polos e olhar o
+  roda) dá zoom** — inclusive no panorama, onde o zoom mexe no campo de visão. A órbita não tem trava de elevação: dá para passar por cima dos polos e olhar o
   modelo de cabeça para baixo. A janela é reaproveitada: apertar espaço noutro item troca o conteúdo
   em vez de abrir outra janela.
 - **PDF na mesma janela do espaço**: o `Espaço` num `.pdf` abre o documento com **pdf.js** —
@@ -264,8 +264,10 @@ No estilo do Explorer, sem lista de projetos:
 - **Ambiente e tone mapping na prévia 3D**: presets de HDRI **gerados na hora** (Estúdio, Pôr do sol,
   Noite, Neve — nada é baixado), **Carregar HDRI…** para um `.hdr`/`.exr` do usuário e o botão
   **Ver como ambiente**, que abre a imagem atual como panorama lat-long (equiretangular) com a câmera
-  dentro dele. A cena renderiza com **ACES** e **exposição** ajustável, então HDR aparece como HDR em
-  vez de estourar.
+  dentro dele. A cena renderiza com **ACES** (HDR linear, sRGB na saída) e **exposição em EV**, com
+  leitura do valor e botão **0 EV** para voltar ao padrão. Na prévia 3D, duas esferas de
+  referência — **cromo** e **cinza** — ficam fixas à direita do quadro para conferir reflexo e
+  iluminação sem sair do enquadramento.
 - **Pré-visualização lateral sempre no lugar**: o painel abre junto com o app e fica visível (com
   estado vazio) até você recolher — pelo **⟩** do painel ou pelo botão no topo. Nada de abrir/fechar
   sozinho: era isso que roubava largura da grade e fazia o duplo clique acertar outro arquivo
