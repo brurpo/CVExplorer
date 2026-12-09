@@ -441,6 +441,9 @@ body.redimensionando-preview * { cursor: col-resize !important; user-select: non
   overflow-x: hidden;
   outline: none;
   padding: 8px 12px 24px;
+  /* Caneta/toque: rolagem normal, sem zoom de duplo toque nem realce azul do toque. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .area-itens.arrastando::after {
@@ -463,6 +466,7 @@ body.redimensionando-preview * { cursor: col-resize !important; user-select: non
   border-radius: var(--radius);
   border: 1px solid transparent;
   transition: background var(--dur), border-color var(--dur);
+  touch-action: manipulation;
 }
 
 .tile:hover {
@@ -592,6 +596,36 @@ body.redimensionando-preview * { cursor: col-resize !important; user-select: non
   word-break: break-word;
 }
 
+/* Renomear no próprio item (grade e lista): mesmo lugar e corpo do nome. */
+.renomear-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0 4px;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent);
+  user-select: text;
+}
+
+.tile .renomear-input {
+  font-size: clamp(11.5px, calc(var(--lado-telha, 168px) * 0.072), 13.5px);
+  line-height: 1.4;
+  height: 1.9em;
+}
+
+/* O editor pode passar do quadro do item: fica por cima dos vizinhos. */
+.tile.renomeando { z-index: 2; }
+
+.row .renomear-input {
+  font-size: 12.5px;
+  height: 22px;
+}
+
 .tile.selecionado .tile-nome { color: var(--text); }
 
 .tile-badge {
@@ -633,6 +667,7 @@ body.redimensionando-preview * { cursor: col-resize !important; user-select: non
   color: var(--text-2);
   font-size: 12.5px;
   transition: background var(--dur);
+  touch-action: manipulation;
 }
 
 .row:hover {
@@ -1297,6 +1332,7 @@ body.arrastando .row, body.arrastando .telha { cursor: grabbing; }
 .campo .dica { font-size: 11px; color: var(--muted-2); }
 
 .linha-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.linha-tripla { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 
 .btn {
   padding: 7px 14px;
@@ -1358,6 +1394,45 @@ body.arrastando .row, body.arrastando .telha { cursor: grabbing; }
 .arvore-no input { width: 13px; height: 13px; accent-color: var(--accent); }
 .arvore-no .token { color: var(--accent-strong); font-weight: 600; }
 .arvore-no .filhos { color: var(--muted-2); font-size: 10.5px; margin-left: auto; }
+
+/* Editor da estrutura do projeto: mesma árvore, mas com nomes e ações. */
+.editor-modelo { max-height: 320px; }
+
+.editor-no-linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+
+.editor-no-linha:hover { background: var(--surface-2); }
+
+.editor-no-nome {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  user-select: text;
+}
+
+.editor-no-nome:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.editor-no-acoes { display: flex; gap: 2px; opacity: 0.55; }
+.editor-no-linha:hover .editor-no-acoes,
+.editor-no-linha:focus-within .editor-no-acoes { opacity: 1; }
+.editor-no-btn { font-size: 12px; }
+
+.editor-modelo-acoes { display: flex; gap: 8px; }
 
 .check-linha {
   display: flex;

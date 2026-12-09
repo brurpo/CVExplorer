@@ -219,6 +219,113 @@ public static class TemplateCatalog
         return no?.Filhos ?? new List<TemplateNode>();
     }
 
+    /// <summary>Copia a arvore normalizando nomes e listas de filhos (nada de null vindo do JSON).</summary>
+    public static List<TemplateNode> Normalize(IEnumerable<TemplateNode>? nodes)
+    {
+        var resultado = new List<TemplateNode>();
+        if (nodes is null)
+        {
+            return resultado;
+        }
+
+        foreach (var node in nodes)
+        {
+            if (node is null)
+            {
+                continue;
+            }
+
+            resultado.Add(new TemplateNode
+            {
+                Nome = (node.Nome ?? string.Empty).Trim(),
+                Filhos = Normalize(node.Filhos),
+            });
+        }
+
+        return resultado;
+    }
+
+    /// <summary>Problemas que impedem a estrutura de virar pastas de verdade.</summary>
+    public static List<string> Validate(IEnumerable<TemplateNode>? nodes)
+    {
+        var erros = new List<string>();
+        var total = 0;
+        var invalidos = new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
+
+        void Walk(IEnumerable<TemplateNode> level, string prefixo, int profundidade)
+        {
+            var irmaos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var node in level)
+            {
+                total++;
+                var nome = node.Nome ?? string.Empty;
+                var rotulo = prefixo.Length == 0 ? nome : $"{prefixo}/{nome}";
+                var onde = prefixo.Length == 0 ? "na raiz" : $"em {prefixo}";
+
+                if (nome.Length == 0)
+                {
+                    erros.Add($"Há uma pasta sem nome {onde}.");
+                    Walk(node.Filhos, string.IsNullOrEmpty(rotulo) ? "(sem nome)" : rotulo, profundidade + 1);
+                    continue;
+                }
+
+                if (nome is "." or ".." || nome.TrimEnd('.', ' ').Length == 0 || nome.IndexOfAny(invalidos) >= 0)
+                {
+                    erros.Add($"Nome de pasta inválido: “{nome}”.");
+                }
+
+                if (!irmaos.Add(nome))
+                {
+                    erros.Add($"Pasta repetida {onde}: “{nome}”.");
+                }
+
+                if (profundidade >= 16)
+                {
+                    erros.Add($"A estrutura é profunda demais {onde} (limite de 16 níveis).");
+                    return;
+                }
+
+                Walk(node.Filhos, rotulo, profundidade + 1);
+            }
+        }
+
+        Walk(nodes ?? Enumerable.Empty<TemplateNode>(), string.Empty, 0);
+
+        if (total == 0)
+        {
+            erros.Add("Adicione pelo menos uma pasta à estrutura.");
+        }
+        else if (total > 2000)
+        {
+            erros.Add("A estrutura passou do limite de 2000 pastas.");
+        }
+
+        return erros;
+    }
+
+    /// <summary>Grava a estrutura editada. Valida antes: nada de gravar um modelo que não cria pastas.</summary>
+    public static List<TemplateNode> Save(string filePath, IEnumerable<TemplateNode>? nodes)
+    {
+        var limpos = Normalize(nodes);
+        var erros = Validate(limpos);
+        if (erros.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join("\n", erros));
+        }
+
+        var dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var tmp = filePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(limpos, Json.Options));
+        File.Move(tmp, filePath, overwrite: true);
+        return limpos;
+    }
+
     public static List<TemplateNode> LoadOrSeed(string filePath)
     {
         try

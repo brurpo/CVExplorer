@@ -125,8 +125,9 @@ No estilo do Explorer, sem lista de projetos:
   marcadas como *sem marcador*. É complemento, não requisito.
 - **Modelo editável**: a árvore padrão fica em `%LOCALAPPDATA%\CVExplorer\modelo-projeto.json` — é o
   único lugar onde a estrutura das pastas é definida (nada disso é fixo no código). Editar o arquivo
-  vale na hora, sem reiniciar o app. O token `{QUADRO}` é substituído pelos nomes informados
-  (ex.: `CHAMADA 01`, `CHAMADA 02`).
+  vale na hora, sem reiniciar o app, e a mesma árvore pode ser editada em **Configurações → Estrutura
+  do projeto** (adicionar, renomear, reordenar e remover pastas, ou restaurar o padrão). O token
+  `{QUADRO}` é substituído pelos nomes informados (ex.: `CHAMADA 01`, `CHAMADA 02`).
 
 ### Explorador
 - Grade/lista com renderização virtualizada (pastas com milhares de itens continuam fluidas).
@@ -148,6 +149,14 @@ No estilo do Explorer, sem lista de projetos:
   seleção atual). A caixa respeita a área visível e ignora o que está fora dela.
 - **Barra de endereço editável**: clique duplo no caminho (ou `Ctrl+L`) para digitar, colar ou
   copiar um caminho; `Enter` vai para a pasta, `Esc` cancela. Clicar nas migalhas também navega.
+- **Renomear no próprio item**: `F2`, *Renomear* no menu de contexto ou um clique simples já com o
+  item selecionado e o ponteiro parado (atraso configurável) abrem o editor sobre o nome, com a
+  extensão fora da seleção; `Enter` confirma, `Esc` cancela e clicar fora confirma, como no Explorer.
+  Pasta nova (`Novo → Nova pasta`) já nasce com o cursor no nome.
+- **Clique, toque e caneta**: o duplo clique é reconhecido pelos eventos de ponteiro, com intervalo e
+  distância configuráveis — caneta e toque ganham tolerância extra (mais tempo e mais pixels), porque
+  o `dblclick` do Chromium falhava com stylus. O arraste também só começa depois de um movimento maior
+  para caneta/toque. Tudo ajustável em **Configurações → Clique, toque e caneta**.
 - **Type-ahead**: comece a digitar e a seleção pula para o item que combina (com indicador na tela) — e a grade/lista **rola até ele**, mesmo com milhares de itens.
 - **Colunas ordenáveis**: clique em *Nome*, *Tipo*, *Tamanho*, *Modificado* ou *Criado em* para
   ordenar; clique de novo inverte. A escolha é lembrada.
@@ -661,7 +670,7 @@ Tudo em `%LOCALAPPDATA%\CVExplorer`:
 
 | Caminho | Conteúdo |
 |---|---|
-| `config.json` | preferências (raízes, perfil de vídeo, miniaturas, janela) |
+| `config.json` | preferências (raízes, perfil de vídeo, miniaturas, clique/caneta, janela) |
 | `modelo-projeto.json` | árvore de pastas padrão (editável) |
 | `miniaturas\` | cache de miniaturas (WebP) |
 | `conversoes.jsonl` | histórico do que foi convertido, quando e com qual perfil |

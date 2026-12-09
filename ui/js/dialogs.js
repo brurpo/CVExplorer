@@ -1018,8 +1018,228 @@ function onProgressoConversao() {
 
 // ---------- configurações ----------
 
+function normalizarArvore(nos) {
+  if (!Array.isArray(nos)) return [];
+  return nos.map((no) => ({
+    Nome: String(no?.Nome ?? ''),
+    Filhos: normalizarArvore(no?.Filhos ?? []),
+  }));
+}
+
+/**
+ * Editor da árvore de pastas do projeto (mesmo arquivo que o host lê em
+ * %LOCALAPPDATA%\CVExplorer\modelo-projeto.json). Nada é gravado aqui: o
+ * "Salvar" das configurações manda a árvore inteira para o host validar.
+ */
+function criarEditorModelo(arvoreInicial) {
+  const raiz = document.createElement('div');
+  raiz.className = 'arvore editor-modelo';
+  // Enter nos campos/botões desta árvore é da árvore (criar subpasta), não do diálogo.
+  raiz.dataset.enterProprio = '1';
+
+  let nos = normalizarArvore(arvoreInicial);
+  let foco = null;
+  let sujo = false;
+
+  const resolver = (indices) => {
+    let lista = nos;
+    let pai = null;
+    let no = null;
+
+    for (const indice of indices) {
+      pai = lista;
+      no = lista[indice];
+      if (!no) return { pai, no: null, indice };
+      lista = no.Filhos;
+    }
+
+    return { pai, no, indice: indices[indices.length - 1] };
+  };
+
+  const botao = (texto, titulo, acao, desabilitado = false) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'mini-btn editor-no-btn';
+    el.textContent = texto;
+    el.title = titulo;
+    el.disabled = desabilitado;
+    el.addEventListener('click', (evento) => {
+      evento.preventDefault();
+      acao();
+    });
+    return el;
+  };
+
+  const montar = (lista, container, indicesPai, nivel) => {
+    lista.forEach((no, indice) => {
+      const indices = [...indicesPai, indice];
+
+      const bloco = document.createElement('div');
+      bloco.className = 'editor-no';
+
+      const linha = document.createElement('div');
+      linha.className = 'editor-no-linha';
+      linha.style.paddingLeft = `${nivel * 18}px`;
+
+      const entrada = document.createElement('input');
+      entrada.type = 'text';
+      entrada.className = 'editor-no-nome';
+      entrada.value = no.Nome;
+      entrada.spellcheck = false;
+      entrada.autocomplete = 'off';
+      entrada.placeholder = t('config.modeloNome');
+      entrada.dataset.no = indices.join('.');
+      entrada.addEventListener('input', () => {
+        no.Nome = entrada.value;
+        sujo = true;
+      });
+      entrada.addEventListener('keydown', (evento) => {
+        evento.stopPropagation();
+        if (evento.key === 'Enter') {
+          evento.preventDefault();
+          entrada.blur();
+        }
+      });
+
+      const acoes = document.createElement('div');
+      acoes.className = 'editor-no-acoes';
+      acoes.append(
+        botao('+', t('config.modeloAdicionarFilho'), () => adicionarFilho(indices)),
+        botao('↑', t('config.modeloSubir'), () => mover(indices, -1), indice === 0),
+        botao('↓', t('config.modeloDescer'), () => mover(indices, 1), indice === lista.length - 1),
+        botao('×', t('config.modeloRemover'), () => remover(indices)),
+      );
+
+      linha.append(entrada, acoes);
+      bloco.appendChild(linha);
+
+      if (no.Filhos.length > 0) {
+        const filhos = document.createElement('div');
+        filhos.className = 'editor-no-filhos';
+        bloco.appendChild(filhos);
+        montar(no.Filhos, filhos, indices, nivel + 1);
+      }
+
+      container.appendChild(bloco);
+    });
+  };
+
+  const desenhar = () => {
+    raiz.replaceChildren();
+
+    if (nos.length === 0) {
+      const vazio = document.createElement('div');
+      vazio.className = 'side-empty';
+      vazio.textContent = t('config.modeloVazio');
+      raiz.appendChild(vazio);
+    } else {
+      montar(nos, raiz, [], 0);
+    }
+
+    if (foco) {
+      const alvo = raiz.querySelector(`[data-no="${foco.join('.')}"]`);
+      if (alvo) {
+        requestAnimationFrame(() => {
+          alvo.focus();
+          alvo.select();
+        });
+      }
+      foco = null;
+    }
+  };
+
+  const adicionarFilho = (indices) => {
+    const { no } = resolver(indices);
+    if (!no) return;
+
+    no.Filhos.push({ Nome: '', Filhos: [] });
+    foco = [...indices, no.Filhos.length - 1];
+    sujo = true;
+    desenhar();
+  };
+
+  const remover = (indices) => {
+    const { pai, no, indice } = resolver(indices);
+    if (!pai || !no) return;
+
+    pai.splice(indice, 1);
+    foco = indices.length > 1 ? indices.slice(0, -1) : null;
+    sujo = true;
+    desenhar();
+  };
+
+  const mover = (indices, delta) => {
+    const { pai, indice } = resolver(indices);
+    if (!pai) return;
+
+    const destino = indice + delta;
+    if (destino < 0 || destino >= pai.length) return;
+
+    const [item] = pai.splice(indice, 1);
+    pai.splice(destino, 0, item);
+    foco = [...indices.slice(0, -1), destino];
+    sujo = true;
+    desenhar();
+  };
+
+  const adicionarRaiz = document.createElement('button');
+  adicionarRaiz.type = 'button';
+  adicionarRaiz.className = 'btn';
+  adicionarRaiz.textContent = t('config.modeloAdicionarRaiz');
+  adicionarRaiz.addEventListener('click', () => {
+    nos.push({ Nome: '', Filhos: [] });
+    foco = [nos.length - 1];
+    sujo = true;
+    desenhar();
+  });
+
+  const restaurar = document.createElement('button');
+  restaurar.type = 'button';
+  restaurar.className = 'btn';
+  restaurar.textContent = t('config.modeloRestaurar');
+  restaurar.addEventListener('click', async () => {
+    try {
+      const padrao = await call('template.defaults');
+      nos = normalizarArvore(padrao?.arvore ?? []);
+      sujo = true;
+      desenhar();
+      ui.toast(t('config.modeloRestaurado'), 'info', 3500);
+    } catch (erro) {
+      ui.toast(t('erro.geral', { mensagem: erro.message }), 'erro');
+    }
+  });
+
+  const clonar = (lista) => lista.map((no) => ({ Nome: no.Nome, Filhos: clonar(no.Filhos) }));
+
+  desenhar();
+
+  return {
+    elemento: raiz,
+    adicionarRaiz,
+    restaurar,
+    modificado: () => sujo,
+    serializar: () => clonar(nos),
+  };
+}
+
 export async function abrirConfiguracoes(config, info, aoSalvar) {
   const corpo = document.createElement('div');
+
+  let modelo = null;
+  let modeloErro = null;
+  try {
+    modelo = await call('template.get');
+  } catch (erro) {
+    modeloErro = erro.message;
+  }
+
+  const numero = (valor, minimo, maximo, passo = 1) => {
+    const el = ui.input({ tipo: 'number', valor: String(valor) });
+    el.min = String(minimo);
+    el.max = String(maximo);
+    el.step = String(passo);
+    return el;
+  };
 
   const raizes = Array.isArray(config.Raizes) ? [...config.Raizes] : [];
   const listaRaizes = document.createElement('div');
@@ -1168,6 +1388,63 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
     ui.campo(t('config.grade'), grade),
   );
 
+  // ---- clique / toque / caneta ----
+  const renomearAtrasado = criarCheck(t('config.renomearAtrasado'), config.RenomearCliqueAtrasado !== false);
+  const renomearAtraso = numero(config.RenomearAtrasoMs ?? 900, 300, 5000, 50);
+  const duploClique = numero(config.DuploCliqueMs ?? 500, 200, 1500, 25);
+  const duploCliqueDistancia = numero(config.DuploCliqueDistancia ?? 8, 2, 48, 1);
+
+  const linhaTripla = document.createElement('div');
+  linhaTripla.className = 'linha-tripla';
+  linhaTripla.append(
+    ui.campo(t('config.renomearAtraso'), renomearAtraso),
+    ui.campo(t('config.duploClique'), duploClique),
+    ui.campo(t('config.duploCliqueDistancia'), duploCliqueDistancia),
+  );
+
+  const dicaInteracao = document.createElement('span');
+  dicaInteracao.className = 'dica';
+  dicaInteracao.textContent = `${t('config.renomearAtrasoDica')} ${t('config.duploCliqueDica')}`;
+
+  const blocoInteracao = document.createElement('div');
+  blocoInteracao.className = 'campo';
+  const rotuloInteracao = document.createElement('label');
+  rotuloInteracao.textContent = t('config.interacao');
+  blocoInteracao.append(rotuloInteracao, renomearAtrasado.label, linhaTripla, dicaInteracao);
+
+  // ---- estrutura do projeto (modelo editável) ----
+  const editorModelo = modelo ? criarEditorModelo(modelo.arvore) : null;
+
+  const blocoEstrutura = document.createElement('div');
+  blocoEstrutura.className = 'campo';
+  const rotuloEstrutura = document.createElement('label');
+  rotuloEstrutura.textContent = t('config.estrutura');
+  const dicaEstrutura = document.createElement('span');
+  dicaEstrutura.className = 'dica';
+  dicaEstrutura.textContent = t('config.estruturaDica');
+  blocoEstrutura.append(rotuloEstrutura, dicaEstrutura);
+
+  if (modelo?.arquivo) {
+    const arquivo = document.createElement('span');
+    arquivo.className = 'dica';
+    arquivo.style.wordBreak = 'break-all';
+    arquivo.textContent = t('config.estruturaArquivo', { arquivo: modelo.arquivo });
+    blocoEstrutura.appendChild(arquivo);
+  }
+
+  if (editorModelo) {
+    const acoesModelo = document.createElement('div');
+    acoesModelo.className = 'editor-modelo-acoes';
+    acoesModelo.dataset.enterProprio = '1';
+    acoesModelo.append(editorModelo.adicionarRaiz, editorModelo.restaurar);
+    blocoEstrutura.append(editorModelo.elemento, acoesModelo);
+  } else {
+    blocoEstrutura.appendChild(ui.caixaAviso(
+      `${t('config.modeloFalhaLer')} ${modeloErro ?? ''}`.trim(),
+      'erro',
+    ));
+  }
+
   const abrirDados = document.createElement('button');
   abrirDados.className = 'btn';
   abrirDados.textContent = t('config.abrirDados');
@@ -1175,6 +1452,8 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
 
   corpo.append(
     blocoRaizes,
+    blocoInteracao,
+    blocoEstrutura,
     ui.campo(t('config.ffmpeg'), ffmpeg, t('config.ffmpegDica')),
     estadoFfmpeg,
     linhaDupla1,
@@ -1198,6 +1477,13 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
         texto: t('dialogo.salvar'),
         tipo: 'primario',
         acao: async (fechar) => {
+          const inteiro = (valor, padrao, minimo, maximo) => {
+            const numero = Number(valor);
+            return Number.isFinite(numero)
+              ? Math.max(minimo, Math.min(maximo, Math.round(numero)))
+              : padrao;
+          };
+
           const atualizado = {
             ...config,
             Raizes: raizes,
@@ -1210,7 +1496,27 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
             ConverterVideoAoColar: converterColar.caixa.checked,
             PerguntarAntesDeConverter: perguntarConversao.caixa.checked,
             VerificarAtualizacoes: verificar.caixa.checked,
+            RenomearCliqueAtrasado: renomearAtrasado.caixa.checked,
+            RenomearAtrasoMs: inteiro(renomearAtraso.value, 900, 300, 5000),
+            DuploCliqueMs: inteiro(duploClique.value, 500, 200, 1500),
+            DuploCliqueDistancia: inteiro(duploCliqueDistancia.value, 8, 2, 48),
           };
+
+          // A estrutura só é revalidada/gravada quando foi editada: um modelo
+          // manual antigo não pode impedir de salvar o resto das preferências.
+          if (editorModelo?.modificado()) {
+            try {
+              const resultado = await call('template.save', { arvore: editorModelo.serializar() });
+              if (!resultado?.ok) {
+                const erros = (resultado?.erros ?? []).join(' ');
+                ui.toast(`${t('config.modeloErro')} ${erros}`.trim(), 'erro', 8000);
+                return;
+              }
+            } catch (erro) {
+              ui.toast(`${t('config.modeloErro')} ${erro.message}`.trim(), 'erro', 8000);
+              return;
+            }
+          }
 
           try {
             await call('settings.save', atualizado);

@@ -877,6 +877,51 @@ public static class Commands
             arquivo = AppPaths.TemplateFile,
         }));
 
+        // Estrutura editada nas configurações: valida, grava e recarrega sem reiniciar.
+        Add("template.save", (args, _) =>
+        {
+            if (args.ValueKind != JsonValueKind.Object
+                || !args.TryGetProperty("arvore", out var arvoreEl)
+                || arvoreEl.ValueKind != JsonValueKind.Array)
+            {
+                return Task.FromResult<object?>(new
+                {
+                    ok = false,
+                    erros = new[] { "Estrutura inválida." },
+                });
+            }
+
+            var nos = arvoreEl.Deserialize<List<TemplateNode>>(Json.Options) ?? new List<TemplateNode>();
+            var erros = TemplateCatalog.Validate(TemplateCatalog.Normalize(nos));
+            if (erros.Count > 0)
+            {
+                return Task.FromResult<object?>(new { ok = false, erros });
+            }
+
+            TemplateCatalog.Save(AppPaths.TemplateFile, nos);
+            host.RecarregarTemplate();
+
+            return Task.FromResult<object?>(new
+            {
+                ok = true,
+                erros = Array.Empty<string>(),
+                arvore = host.Template,
+                caminhos = TemplateCatalog.Flatten(host.Template),
+            });
+        });
+
+        // Modelo de fábrica para o editor das configurações (não grava: só devolve).
+        Add("template.defaults", (_, _) =>
+        {
+            var padrao = TemplateCatalog.Default();
+            return Task.FromResult<object?>(new
+            {
+                ok = true,
+                arvore = padrao,
+                caminhos = TemplateCatalog.Flatten(padrao),
+            });
+        });
+
         Add("project.materialize", (args, _) =>
         {
             var caminho = Str(args, "caminho");

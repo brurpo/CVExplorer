@@ -205,6 +205,61 @@ public sealed class TemplateCatalogTests
     }
 }
 
+public sealed class TemplateCatalogEdicaoTests
+{
+    [Fact]
+    public void ModeloPadraoPassaNaValidacao()
+    {
+        Assert.Empty(TemplateCatalog.Validate(TemplateCatalog.Default()));
+    }
+
+    [Fact]
+    public void SalvaEstruturaEditadaNormalizandoOsNomes()
+    {
+        using var temp = new PastaTemporaria();
+        var arquivo = Path.Combine(temp.Caminho, "modelo-projeto.json");
+
+        TemplateCatalog.Save(arquivo, new[]
+        {
+            new TemplateNode { Nome = "  PROJETO  ", Filhos = new List<TemplateNode> { new() { Nome = "AUDIO" } } },
+        });
+
+        var lido = TemplateCatalog.LoadOrSeed(arquivo);
+        Assert.Equal("PROJETO", lido[0].Nome);
+        Assert.Equal("AUDIO", lido[0].Filhos[0].Nome);
+        Assert.Empty(TemplateCatalog.Validate(lido));
+    }
+
+    [Fact]
+    public void RecusaEstruturaVazia()
+    {
+        using var temp = new PastaTemporaria();
+        var arquivo = Path.Combine(temp.Caminho, "modelo-projeto.json");
+        File.WriteAllText(arquivo, "[]");
+
+        Assert.Throws<InvalidOperationException>(() =>
+            TemplateCatalog.Save(arquivo, Array.Empty<TemplateNode>()));
+
+        // O arquivo existente não é sobrescrito por uma estrutura inválida.
+        Assert.Equal("[]", File.ReadAllText(arquivo));
+    }
+
+    [Fact]
+    public void RecusaNomesInvalidosERepetidos()
+    {
+        var erros = TemplateCatalog.Validate(new[]
+        {
+            new TemplateNode { Nome = "" },
+            new TemplateNode { Nome = "A:B" },
+            new TemplateNode { Nome = "PASTA", Filhos = new List<TemplateNode> { new() { Nome = "audio" }, new() { Nome = "AUDIO" } } },
+        });
+
+        Assert.Contains(erros, e => e.Contains("sem nome"));
+        Assert.Contains(erros, e => e.Contains("inválido"));
+        Assert.Contains(erros, e => e.Contains("repetida"));
+    }
+}
+
 public sealed class TemplateMaterializerTests
 {
     [Fact]

@@ -1,6 +1,7 @@
 import { call } from './bridge.js';
 import { t } from './i18n.js';
 import * as fmt from './format.js';
+import * as ui from './ui.js';
 
 let pastaAtual = null;
 
@@ -99,7 +100,7 @@ async function carregar() {
     arquivos.textContent = t('relatorio.arquivos', { n: pasta.arquivos });
 
     linha.append(posicao, nome, barra, tamanho, parte, arquivos);
-    linha.addEventListener('dblclick', () => {
+    ui.duploClique(linha, () => {
       call('app.novaJanela', { caminho: pasta.caminho }).catch(() => {});
     });
 

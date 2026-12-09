@@ -84,7 +84,9 @@ export function modal({ titulo, descricao, corpo, botoes = [], largo = false, ao
       e.stopPropagation();
       e.preventDefault();
       fechar();
-    } else if (e.key === 'Enter' && !e.shiftKey && document.activeElement?.tagName !== 'TEXTAREA') {
+    } else if (e.key === 'Enter' && !e.shiftKey
+      && document.activeElement?.tagName !== 'TEXTAREA'
+      && !e.target?.closest?.('[data-enter-proprio]')) {
       // "perigo" tambem conta: confirmar exclusão com Enter é o esperado.
       const primario = rodape.querySelector('.btn.primario, .btn.perigo');
       if (primario && !primario.disabled) {
@@ -134,6 +136,33 @@ export function input({ valor = '', placeholder = '', tipo = 'text' } = {}) {
   el.value = valor;
   el.placeholder = placeholder;
   return el;
+}
+
+/**
+ * Duplo clique por `click`, não por `dblclick`: o Chromium não entrega `dblclick`
+ * de forma confiável para caneta. Chame no lugar do listener de `dblclick` —
+ * `quando` filtra o alvo e `ms`/`px` são a tolerância entre os dois cliques.
+ */
+export function duploClique(elemento, acao, { ms = 600, px = 10, quando } = {}) {
+  let ultimo = null;
+
+  elemento.addEventListener('click', (evento) => {
+    if (evento.button !== 0 || (quando && !quando(evento))) {
+      ultimo = null;
+      return;
+    }
+
+    const agora = performance.now();
+    const anterior = ultimo;
+    ultimo = { t: agora, x: evento.clientX, y: evento.clientY };
+
+    if (anterior
+      && agora - anterior.t <= ms
+      && Math.hypot(evento.clientX - anterior.x, evento.clientY - anterior.y) <= px) {
+      ultimo = null;
+      acao(evento);
+    }
+  });
 }
 
 export function caixaAviso(texto, tipo = 'aviso') {

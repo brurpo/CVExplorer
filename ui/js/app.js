@@ -183,9 +183,13 @@ async function iniciar() {
     window.addEventListener('pointerup', encerrar);
     window.addEventListener('pointercancel', encerrar);
   });
-  barra.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button')) return;
-    btnMax.click();
+  const parametrosDuplo = {
+    ms: Number(state.config?.DuploCliqueMs) || 600,
+    px: Number(state.config?.DuploCliqueDistancia) || 10,
+  };
+  ui.duploClique(barra, () => btnMax.click(), {
+    ...parametrosDuplo,
+    quando: (e) => !e.target.closest('button'),
   });
 
   // Redimensionar pelas bordas: o WebView2 cobre a janela inteira, então o WM_NCHITTEST do

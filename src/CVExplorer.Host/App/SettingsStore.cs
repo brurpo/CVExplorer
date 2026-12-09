@@ -33,6 +33,9 @@ public sealed class SettingsStore
         _current.ParalelismoBusca = Math.Clamp(_current.ParalelismoBusca, 1, 32);
         _current.TamanhoMiniatura = Math.Clamp(_current.TamanhoMiniatura, 96, 512);
         _current.TamanhoGrade = Math.Clamp(_current.TamanhoGrade, 96, 320);
+        _current.RenomearAtrasoMs = Math.Clamp(_current.RenomearAtrasoMs, 300, 5000);
+        _current.DuploCliqueMs = Math.Clamp(_current.DuploCliqueMs, 200, 1500);
+        _current.DuploCliqueDistancia = Math.Clamp(_current.DuploCliqueDistancia, 2, 48);
         return _current;
     }
 
@@ -61,6 +64,10 @@ public sealed class SettingsStore
             c.CanalAtualizacao = settings.CanalAtualizacao;
             c.Janela = settings.Janela ?? new WindowBounds();
             c.TamanhoGrade = Math.Clamp(settings.TamanhoGrade, 96, 320);
+            c.RenomearCliqueAtrasado = settings.RenomearCliqueAtrasado;
+            c.RenomearAtrasoMs = Math.Clamp(settings.RenomearAtrasoMs, 300, 5000);
+            c.DuploCliqueMs = Math.Clamp(settings.DuploCliqueMs, 200, 1500);
+            c.DuploCliqueDistancia = Math.Clamp(settings.DuploCliqueDistancia, 2, 48);
 
             WriteAtomic(AppPaths.SettingsFile, JsonSerializer.Serialize(c, Json.Options));
         }

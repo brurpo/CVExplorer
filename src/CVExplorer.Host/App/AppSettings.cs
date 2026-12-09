@@ -64,6 +64,21 @@ public sealed class AppSettings
 
     public int TamanhoGrade { get; set; } = 168;
 
+    /// <summary>
+    /// Clicar num item já selecionado e esperar entra em renomeação, como no Finder.
+    /// No Explorer do Windows isso não existe; fica ligado porque o fluxo é mais rápido.
+    /// </summary>
+    public bool RenomearCliqueAtrasado { get; set; } = true;
+
+    /// <summary>Atraso (ms) do clique para abrir a renomeação no próprio item.</summary>
+    public int RenomearAtrasoMs { get; set; } = 900;
+
+    /// <summary>Janela (ms) para reconhecer o duplo clique. Caneta/toque ganham tolerância extra.</summary>
+    public int DuploCliqueMs { get; set; } = 500;
+
+    /// <summary>Distância máxima (px) entre os dois cliques do duplo clique.</summary>
+    public int DuploCliqueDistancia { get; set; } = 8;
+
     [JsonIgnore]
     public string IdiomaEfetivo =>
         string.IsNullOrWhiteSpace(Idioma) ? "pt-BR" : Idioma;

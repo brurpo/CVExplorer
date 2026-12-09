@@ -35,6 +35,19 @@ let bufferDigitacao = '';
 let horaDigitacao = 0;
 let temporizadorDigitacao = null;
 
+/** Renomeação inline em curso (edição dentro do próprio item). */
+let renomeacao = null;
+
+/** Clique simples que pode virar renomeação se o ponteiro ficar parado. */
+let timerRenomearAtrasado = null;
+let pontoRenomearAtrasado = null;
+
+/** Último toque/clique, para reconhecer duplo clique sem depender do `dblclick`. */
+let ultimoToque = null;
+let toqueAtivo = null;
+let suprimirCliqueAte = 0;
+let suprimirDuploCliqueAte = 0;
+
 export function iniciarExplorer() {
   espacoVirtual = document.createElement('div');
   espacoVirtual.style.cssText = 'position:absolute;left:0;top:0;width:1px;pointer-events:none;';
@@ -43,10 +56,17 @@ export function iniciarExplorer() {
   area.addEventListener('click', aoClicar);
   area.addEventListener('dblclick', aoDuploClique);
   area.addEventListener('contextmenu', aoMenuContexto);
-  area.addEventListener('scroll', desenhar, { passive: true });
+  area.addEventListener('scroll', () => {
+    cancelarRenomearAtrasado();
+    // Rolar tira o editor da vista: confirma como clicar fora.
+    if (renomeacao) renomeacao.input.blur();
+    desenhar();
+  }, { passive: true });
   document.addEventListener('keydown', aoTeclar);
+  iniciarCliquesDeItem();
   iniciarSliderGrade();
   window.addEventListener('resize', () => {
+    cancelarRenomearAtrasado();
     medirBarraRolagem();
     desenhar();
     if (state.caminho) atualizarMigalhas(state.caminho);
@@ -270,12 +290,13 @@ function iniciarArrasteExterno() {
     if (!alvo || evento.target.closest('button, input, .alca')) return;
 
     const inicio = { x: evento.clientX, y: evento.clientY };
+    const limite = limiarArrasto(evento.pointerType);
     let caminhos = [];
     let copiar = false;
 
     const mover = (e) => {
       if (!arrasteAtivo) {
-        if (Math.abs(e.clientX - inicio.x) < 6 && Math.abs(e.clientY - inicio.y) < 6) return;
+        if (Math.abs(e.clientX - inicio.x) < limite && Math.abs(e.clientY - inicio.y) < limite) return;
 
         const caminhoAlvo = alvo.dataset.caminho;
         if (!state.selecao.has(caminhoAlvo)) {
@@ -421,6 +442,7 @@ function mostrarAlvoArraste(dados) {
 export async function navegar(caminho, { historico = true } = {}) {
   if (!caminho) return;
 
+  cancelarRenomearAtrasado();
   sairDaBusca({ silencioso: true });
   state.caminho = caminho;
   state.itens = [];
@@ -876,6 +898,9 @@ function garantirCabecalho() {
 }
 
 function renderizar() {
+  // O editor de nome faz parte da lista: redesenhar apagaria o campo aberto.
+  if (renomeacao) return;
+
   const itens = itensAtuais();
   const total = itens.length;
 
@@ -1131,6 +1156,279 @@ function atualizarStatus() {  const itens = itensAtuais();
   }
 }
 
+// ---------- clique, duplo clique e renomeação ----------
+
+/**
+ * O `dblclick` do Chromium não é confiável com caneta: o limiar é fixo e o toque
+ * pode chegar com alguns pixels de erro. O duplo clique é reconhecido aqui pelos
+ * eventos de ponteiro (mesmo item + intervalo/distância), com tolerância extra
+ * para caneta e toque. O `dblclick` nativo continua como reserva.
+ */
+function parametrosDuploClique(tipo) {
+  const ms = Number(state.config?.DuploCliqueMs);
+  const px = Number(state.config?.DuploCliqueDistancia);
+  const tempoBase = Number.isFinite(ms) ? ms : 500;
+  const distanciaBase = Number.isFinite(px) ? px : 8;
+  const aproximado = tipo === 'pen' || tipo === 'touch';
+
+  return {
+    intervalo: Math.max(200, Math.min(1500, aproximado ? tempoBase + 250 : tempoBase)),
+    distancia: Math.max(2, Math.min(48, aproximado ? distanciaBase * 2 : distanciaBase)),
+  };
+}
+
+/** Caneta e toque tremem no contato: o arraste só começa depois de um movimento maior. */
+function limiarArrasto(tipo) {
+  return tipo === 'pen' || tipo === 'touch' ? 12 : 6;
+}
+
+function iniciarCliquesDeItem() {
+  // Qualquer clique em qualquer lugar cancela a espera; o clique no item agenda de novo.
+  document.addEventListener('pointerdown', cancelarRenomearAtrasado, true);
+
+  area.addEventListener('pointerdown', (evento) => {
+    if (evento.button !== 0) {
+      toqueAtivo = null;
+      return;
+    }
+
+    cancelarRenomearAtrasado();
+
+    const alvo = evento.target.closest('[data-caminho]');
+    if (!alvo || evento.target.closest('input, textarea, select, button, .alca')) {
+      ultimoToque = null;
+      toqueAtivo = null;
+      return;
+    }
+
+    // Dois dedos na tela não formam duplo clique: o segundo contato é gesto.
+    if (toqueAtivo) {
+      toqueAtivo.multiplo = true;
+      return;
+    }
+
+    toqueAtivo = {
+      id: evento.pointerId,
+      caminho: alvo.dataset.caminho,
+      x: evento.clientX,
+      y: evento.clientY,
+      tipo: evento.pointerType || 'mouse',
+      anterior: ultimoToque,
+      moveu: false,
+    };
+  });
+
+  // Listeners permanentes: um pointerup pode chegar fora da janela e o estado do
+  // toque não pode ficar armado para o próximo clique.
+  window.addEventListener('pointermove', aoMoverToque, { passive: true });
+  window.addEventListener('pointerup', aoSoltarToque);
+  window.addEventListener('pointercancel', aoCancelarToque);
+
+  // Mexeu o ponteiro depois do clique simples: não é mais "clicar e esperar".
+  // Caneta flutua e treme — só cancela num afastamento maior.
+  window.addEventListener('pointermove', (evento) => {
+    if (!pontoRenomearAtrasado) return;
+    const limite = evento.pointerType === 'pen' ? 32 : 5;
+    if (Math.abs(evento.clientX - pontoRenomearAtrasado.x) > limite
+      || Math.abs(evento.clientY - pontoRenomearAtrasado.y) > limite) {
+      cancelarRenomearAtrasado();
+    }
+  }, { passive: true });
+
+  window.addEventListener('blur', cancelarRenomearAtrasado);
+  area.addEventListener('wheel', cancelarRenomearAtrasado, { passive: true });
+}
+
+function aoMoverToque(evento) {
+  if (!toqueAtivo || evento.pointerId !== toqueAtivo.id) return;
+  const limite = limiarArrasto(toqueAtivo.tipo);
+  if (Math.abs(evento.clientX - toqueAtivo.x) > limite
+    || Math.abs(evento.clientY - toqueAtivo.y) > limite) {
+    toqueAtivo.moveu = true;
+  }
+}
+
+function aoSoltarToque(evento) {
+  if (!toqueAtivo || evento.pointerId !== toqueAtivo.id) return;
+  if (evento.button !== 0) {
+    toqueAtivo = null;
+    return;
+  }
+
+  const toque = toqueAtivo;
+  toqueAtivo = null;
+
+  if (toque.multiplo || toque.moveu || arrasteAtivo) {
+    ultimoToque = null;
+    return;
+  }
+
+  const { intervalo, distancia } = parametrosDuploClique(toque.tipo);
+  const anterior = toque.anterior;
+  const agora = performance.now();
+  const duplo = anterior
+    && anterior.caminho === toque.caminho
+    && agora - anterior.tempo <= intervalo
+    && Math.hypot(toque.x - anterior.x, toque.y - anterior.y) <= distancia;
+
+  if (!duplo) {
+    ultimoToque = { tempo: agora, x: toque.x, y: toque.y, caminho: toque.caminho };
+    return;
+  }
+
+  ultimoToque = null;
+  cancelarRenomearAtrasado();
+
+  // O clique sintetizado depois deste pointerup não pode selecionar de novo
+  // (a pasta nova já vai estar aberta).
+  suprimirCliqueAte = performance.now() + 500;
+  suprimirDuploCliqueAte = performance.now() + 500;
+
+  const item = itensAtuais().find((i) => (i.Caminho ?? i.caminho) === toque.caminho);
+  if (item) abrir(item);
+}
+
+function aoCancelarToque(evento) {
+  if (!toqueAtivo || evento.pointerId !== toqueAtivo.id) return;
+  toqueAtivo = null;
+}
+
+function agendarRenomearAtrasado(caminho, evento) {
+  cancelarRenomearAtrasado();
+
+  const atraso = Number(state.config?.RenomearAtrasoMs);
+  const ativo = state.config?.RenomearCliqueAtrasado !== false;
+  if (!ativo || !Number.isFinite(atraso) || atraso <= 0) return;
+  if (fmt.dentroDeCompactado(state.caminho)) return;
+
+  // A espera nunca pode ser menor que a janela do duplo clique: senão o editor
+  // abriria no meio do segundo toque.
+  const espera = Math.max(atraso, parametrosDuploClique('pen').intervalo + 150);
+
+  pontoRenomearAtrasado = { x: evento.clientX, y: evento.clientY };
+  timerRenomearAtrasado = setTimeout(() => {
+    timerRenomearAtrasado = null;
+    pontoRenomearAtrasado = null;
+
+    if (state.selecao.size !== 1 || !state.selecao.has(caminho)) return;
+    if (document.getElementById('modal-raiz')?.firstElementChild) return;
+
+    iniciarRenomeacaoInline(caminho);
+  }, espera);
+}
+
+function cancelarRenomearAtrasado() {
+  if (timerRenomearAtrasado) {
+    clearTimeout(timerRenomearAtrasado);
+    timerRenomearAtrasado = null;
+  }
+
+  pontoRenomearAtrasado = null;
+}
+
+/**
+ * Renomear no próprio item. `true` quando o editor abriu; `false` quando o item
+ * não está desenhado (lista virtualizada) — aí quem chamou decide o que fazer.
+ */
+function iniciarRenomeacaoInline(caminho, valorInicial = null) {
+  cancelarRenomearAtrasado();
+  if (renomeacao || !caminho) return false;
+  if (fmt.dentroDeCompactado(state.caminho)) return false;
+
+  const item = itensAtuais().find((i) => (i.Caminho ?? i.caminho) === caminho);
+  if (!item) return false;
+
+  const alvo = area.querySelector(`[data-caminho="${CSS.escape(caminho)}"]`);
+  const rotulo = alvo?.querySelector('.tile-nome, .row-nome');
+  if (!alvo || !rotulo) return false;
+
+  const nomeAtual = item.Nome ?? item.nome ?? '';
+  const texto = valorInicial ?? nomeAtual;
+  const input = document.createElement('input');
+  input.className = 'renomear-input';
+  input.type = 'text';
+  input.value = texto;
+  input.spellcheck = false;
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', t('menu.renomear'));
+
+  // Como no Explorer: a extensão fica fora da seleção inicial.
+  const temExtensao = !(item.Pasta ?? item.pasta) && /^[^.].*\.[^.]+$/.test(texto);
+  const fimSelecao = temExtensao ? texto.lastIndexOf('.') : texto.length;
+
+  const edicao = { caminho, nomeAtual, input, alvo, finalizando: false };
+  renomeacao = edicao;
+
+  rotulo.replaceWith(input);
+  alvo.classList.add('renomeando');
+
+  const concluir = (salvar) => {
+    if (edicao.finalizando) return;
+    edicao.finalizando = true;
+    renomeacao = null;
+
+    const novo = input.value.trim();
+    alvo.classList.remove('renomeando');
+    input.remove();
+
+    if (!salvar || !novo || novo === nomeAtual) {
+      desenhar();
+      return;
+    }
+
+    aplicarRenomeacao(edicao, novo);
+  };
+
+  input.addEventListener('keydown', (evento) => {
+    evento.stopPropagation();
+    if (evento.key === 'Enter') {
+      evento.preventDefault();
+      concluir(true);
+    } else if (evento.key === 'Escape') {
+      evento.preventDefault();
+      concluir(false);
+    }
+  });
+  input.addEventListener('blur', () => concluir(true));
+  input.addEventListener('pointerdown', (evento) => evento.stopPropagation());
+  input.addEventListener('click', (evento) => evento.stopPropagation());
+  input.addEventListener('dblclick', (evento) => evento.stopPropagation());
+
+  requestAnimationFrame(() => {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(0, Math.max(0, Math.min(fimSelecao, input.value.length)));
+  });
+
+  return true;
+}
+
+async function aplicarRenomeacao(edicao, novo) {
+  let final = null;
+
+  try {
+    preview.liberar([edicao.caminho]);
+    await call('fs.liberar', { caminhos: [edicao.caminho] }).catch(() => {});
+    const resultado = await call('fs.rename', { caminho: edicao.caminho, novoNome: novo });
+    final = resultado?.caminho ?? novo;
+    ui.toast(t('toast.renomeado', { nome: fmt.nomearArquivo(final) }), 'ok');
+  } catch (erro) {
+    ui.toast(t('erro.geral', { mensagem: erro.message }), 'erro');
+    desenhar();
+    // O Explorer mantém o campo aberto quando o nome não vale: aqui também.
+    requestAnimationFrame(() => iniciarRenomeacaoInline(edicao.caminho, novo));
+    return;
+  }
+
+  await navegar(state.caminho, { historico: false });
+
+  if (!final) return;
+  state.selecao = new Set([final]);
+  state.ancora = itensAtuais().findIndex((i) => (i.Caminho ?? i.caminho) === final);
+  aplicarSelecao();
+  area.querySelector(`[data-caminho="${CSS.escape(final)}"]`)?.scrollIntoView({ block: 'nearest' });
+  preview.mostrar(selecionados()).catch(() => {});
+}
+
 // ---------- seleção ----------
 
 // ---------- seleção por laço (arrastar no vazio) ----------
@@ -1144,6 +1442,7 @@ function iniciarLacoSelecao() {
 
     const inicio = { x: evento.clientX, y: evento.clientY };
     const base = evento.ctrlKey || evento.metaKey ? new Set(state.selecao) : new Set();
+    const limiar = limiarArrasto(evento.pointerType);
     let mexeu = false;
 
     const caixa = document.createElement('div');
@@ -1155,7 +1454,7 @@ function iniciarLacoSelecao() {
 
     const mover = (e) => {
       if (!mexeu) {
-        if (Math.abs(e.clientX - inicio.x) < 4 && Math.abs(e.clientY - inicio.y) < 4) return;
+        if (Math.abs(e.clientX - inicio.x) < limiar && Math.abs(e.clientY - inicio.y) < limiar) return;
         mexeu = true;
         lacoAtivo = true;
         caixa.hidden = false;
@@ -1207,9 +1506,17 @@ function iniciarLacoSelecao() {
 function aoClicar(evento) {
   if (lacoAtivo) return;
 
+  // Duplo clique já abriu o item: o clique sintetizado não pode mexer na seleção
+  // da pasta que acabou de entrar na tela.
+  if (performance.now() < suprimirCliqueAte) {
+    suprimirCliqueAte = 0;
+    return;
+  }
+
   const alvo = evento.target.closest('[data-caminho]');
 
   if (!alvo) {
+    cancelarRenomearAtrasado();
     if (!evento.ctrlKey && !evento.metaKey) {
       limparSelecao();
       aplicarSelecao();
@@ -1221,6 +1528,10 @@ function aoClicar(evento) {
   const caminho = alvo.dataset.caminho;
   const itens = itensAtuais();
   const indice = itens.findIndex((i) => (i.Caminho ?? i.caminho) === caminho);
+
+  // Só vira renomeação quando o item já estava selecionado sozinho: o primeiro
+  // clique apenas seleciona, como no Explorer/Finder.
+  const jaSelecionadoSozinho = state.selecao.size === 1 && state.selecao.has(caminho);
 
   if (evento.ctrlKey || evento.metaKey) {
     if (state.selecao.has(caminho)) state.selecao.delete(caminho);
@@ -1242,6 +1553,14 @@ function aoClicar(evento) {
   aplicarSelecao();
   prefetchSequencia(selecionados());
   preview.mostrar(selecionados()).catch(() => {});
+
+  const cliqueSimples = !evento.ctrlKey && !evento.metaKey && !evento.shiftKey;
+  const noNome = Boolean(evento.target.closest('.tile-nome, .row-nome'));
+  if (cliqueSimples && noNome && jaSelecionadoSozinho) {
+    agendarRenomearAtrasado(caminho, evento);
+  } else {
+    cancelarRenomearAtrasado();
+  }
 }
 
 function aplicarSelecao() {
@@ -1253,8 +1572,15 @@ function aplicarSelecao() {
 }
 
 function aoDuploClique(evento) {
+  // O reconhecimento pelos eventos de ponteiro já abriu (e pediu para ignorar este).
+  if (performance.now() < suprimirDuploCliqueAte) return;
+
   const alvo = evento.target.closest('[data-caminho]');
   if (!alvo) return;
+
+  cancelarRenomearAtrasado();
+  ultimoToque = null;
+
   const item = itensAtuais().find((i) => (i.Caminho ?? i.caminho) === alvo.dataset.caminho);
   if (item) abrir(item);
 }
@@ -1482,14 +1808,25 @@ async function extrairCompactado(itens, { aqui }) {
 
 async function novaPasta(pai = state.caminho) {
   if (!pai) return;
-  const nome = await dialogs.pedirTexto({
-    titulo: t('menu.novaPasta'),
-    rotulo: t('pasta.nome'),
-    valor: '',
-  });
-  if (!nome) return;
 
-  await criarPasta(pai, nome);
+  try {
+    // Como no Explorer: a pasta nasce como "Nova pasta" e o nome é editado nela.
+    const resultado = await call('fs.mkdir', { pai, nome: '' });
+    const caminho = resultado?.caminho;
+    if (!caminho) return;
+
+    await navegar(pai, { historico: false });
+
+    state.selecao = new Set([caminho]);
+    state.ancora = itensAtuais().findIndex((i) => (i.Caminho ?? i.caminho) === caminho);
+    aplicarSelecao();
+
+    if (!iniciarRenomeacaoInline(caminho)) {
+      ui.toast(t('toast.pastaCriada', { nome: fmt.nomearArquivo(caminho) }), 'ok');
+    }
+  } catch (erro) {
+    ui.toast(t('erro.geral', { mensagem: erro.message }), 'erro');
+  }
 }
 
 async function criarPasta(pai, nome) {
@@ -1537,10 +1874,15 @@ async function submenuNovo(pasta) {
 
 async function renomearSelecionado() {
   const [item] = selecionados();
-  if (!item) return;
+  if (!item || selecionados().length !== 1) return;
 
   const caminho = item.Caminho ?? item.caminho;
   const nomeAtual = item.Nome ?? item.nome;
+
+  cancelarRenomearAtrasado();
+  if (iniciarRenomeacaoInline(caminho)) return;
+
+  // Item fora da parte desenhada (lista virtualizada): o diálogo resolve.
   const novo = await dialogs.pedirTexto({
     titulo: t('menu.renomear'),
     rotulo: t('projeto.nome'),
@@ -1845,6 +2187,8 @@ function aoTeclar(evento) {
     return;
   }
 
+  cancelarRenomearAtrasado();
+
   const alvo = evento.target;
   const digitando = alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.isContentEditable);
 
@@ -1967,10 +2311,11 @@ export function focoBusca() {
 // ---------- barra de endereço editável ----------
 
 function iniciarEndereco() {
-  areaEndereco.addEventListener('dblclick', (evento) => {
-    if (!evento.target.closest('.migalha')) {
-      entrarEdicaoEndereco();
-    }
+  const parametros = parametrosDuploClique('mouse');
+  ui.duploClique(areaEndereco, () => entrarEdicaoEndereco(), {
+    ms: parametros.intervalo,
+    px: parametros.distancia,
+    quando: (evento) => !evento.target.closest('.migalha, input'),
   });
 
   entradaEndereco.addEventListener('keydown', (evento) => {
