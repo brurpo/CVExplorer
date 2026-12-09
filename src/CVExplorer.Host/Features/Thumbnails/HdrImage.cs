@@ -74,7 +74,8 @@ internal static class HdrImage
 
     /// <summary>
     /// Reduz e revela um HDR ja em floats. A media acontece em luz linear (reduzir
-    /// depois do gamma escureceria a imagem) e o realce e por canal, como o AutoLevel.
+    /// depois do gamma escureceria a imagem) e a exposicao vem da mediana da
+    /// luminancia, como uma camera fotometrando a cena.
     /// </summary>
     private static MagickImage? Montar(TiffFloatReader.Resultado linear, int lado)
     {
@@ -111,25 +112,26 @@ internal static class HdrImage
             }
         }
 
-        var minimo = new[] { float.MaxValue, float.MaxValue, float.MaxValue };
-        var maximo = new float[3];
-        for (var i = 0; i < acumulado.Length; i += 3)
+        // Exposicao pela mediana da luminancia: normalizar pelo pico (ou esticar cada
+        // canal pelo seu maximo) escurece a cena e desloca a cor — num por do sol o
+        // vermelho do sol tem pico bem acima do azul do ceu, e o ceu vira azul chapado.
+        var luminancias = new float[saidaLargura * saidaAltura];
+        var comDados = 0;
+        for (var i = 0; i < luminancias.Length; i++)
         {
-            var divisor = Math.Max(1, contagem[i / 3]);
-            for (var canal = 0; canal < 3; canal++)
+            if (contagem[i] == 0)
             {
-                var valor = acumulado[i + canal] / divisor;
-                if (valor < minimo[canal])
-                {
-                    minimo[canal] = valor;
-                }
-
-                if (valor > maximo[canal])
-                {
-                    maximo[canal] = valor;
-                }
+                continue;
             }
+
+            luminancias[comDados++] = ((0.2126f * acumulado[(i * 3) + 0])
+                + (0.7152f * acumulado[(i * 3) + 1])
+                + (0.0722f * acumulado[(i * 3) + 2])) / contagem[i];
         }
+
+        Array.Sort(luminancias, 0, comDados);
+        var mediana = comDados > 0 ? luminancias[comDados / 2] : 0f;
+        var exposicao = mediana > 1e-5f ? Math.Clamp(0.18f / mediana, 1f / 64f, 64f) : 1f;
 
         var bytes = new byte[saidaLargura * saidaAltura * 3];
         for (var i = 0; i < acumulado.Length; i += 3)
@@ -137,11 +139,8 @@ internal static class HdrImage
             var divisor = Math.Max(1, contagem[i / 3]);
             for (var canal = 0; canal < 3; canal++)
             {
-                var faixa = maximo[canal] - minimo[canal];
-                var normalizado = faixa > 1e-6f
-                    ? (acumulado[i + canal] / divisor - minimo[canal]) / faixa
-                    : 0f;
-                var srgb = MathF.Pow(Math.Clamp(normalizado, 0f, 1f), 1f / 2.2f);
+                var luz = Math.Clamp((acumulado[i + canal] / divisor) * exposicao, 0f, 1f);
+                var srgb = MathF.Pow(luz, 1f / 2.2f);
                 bytes[i + canal] = (byte)Math.Clamp((int)MathF.Round(srgb * 255f), 0, 255);
             }
         }

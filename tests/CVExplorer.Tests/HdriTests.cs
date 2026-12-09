@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using CVExplorer.Host.Features.Media;
+using CVExplorer.Host.Features.Thumbnails;
 
 namespace CVExplorer.Tests;
 
@@ -95,6 +96,44 @@ public sealed class HdriTests
         try
         {
             Assert.Null(TiffFloatReader.Ler(caminho, CancellationToken.None));
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
+    }
+
+    [Fact]
+    public async Task MiniaturaMantemACorDoHdr()
+    {
+        // Ceu quente e uniforme, com um sol bem acima de 1. Normalizar por canal pelo
+        // proprio maximo (ou pelo pico da cena) apagava a cor e devolvia tudo escuro.
+        var pixels = new float[Altura, Largura, 3];
+        for (var y = 0; y < Altura; y++)
+        {
+            for (var x = 0; x < Largura; x++)
+            {
+                pixels[y, x, 0] = 24f;
+                pixels[y, x, 1] = 6f;
+                pixels[y, x, 2] = 1.5f;
+            }
+        }
+
+        var caminho = Path.Combine(Path.GetTempPath(), $"cvx-{Guid.NewGuid():N}.tx");
+        File.WriteAllBytes(caminho, MontarTiffFloat(pixels, Largura, Altura, LadoTile));
+
+        try
+        {
+            using var imagem = await HdrImage.AbrirAsync(caminho, ffmpeg: null, lado: 32, CancellationToken.None);
+            Assert.NotNull(imagem);
+            using var quadros = imagem!.GetPixels();
+            var amostras = quadros.ToByteArray(ImageMagick.PixelMapping.RGB)!;
+            var vermelho = amostras[0];
+            var verde = amostras[1];
+            var azul = amostras[2];
+
+            Assert.True(vermelho > 150, $"o ceu quente ficou com R={vermelho}");
+            Assert.True(vermelho > verde && verde > azul, $"cor fora de ordem: {vermelho},{verde},{azul}");
         }
         finally
         {
