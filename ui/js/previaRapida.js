@@ -523,17 +523,25 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     roughness: 0.03,
     envMapIntensity: 1,
   }));
-  const bolaCinza = new THREE.Mesh(geometriaBola, new THREE.MeshStandardMaterial({
+  const bolaCinza = new THREE.Mesh(geometriaBola, new THREE.MeshPhysicalMaterial({
     color: 0x7a7a7a,
     metalness: 0,
-    roughness: 0.55,
+    // Esfera cinza de referência (~18% de refletância) é puramente difusa: o
+    // specularIntensity 0 remove o reflexo especular do environment que fazia
+    // parecer um HDR borrado. O que sobra é a irradiância difusa do mesmo HDRI.
+    roughness: 1,
+    specularIntensity: 0,
     envMapIntensity: 1,
   }));
   bolaCromo.position.y = 0.28;
   bolaCinza.position.y = -0.28;
   grupoBolas.add(bolaCromo, bolaCinza);
-  // Sem ambiente as esferas ficariam invisíveis; um restinho de luz mantém a leitura.
-  cenaBolas.add(new THREE.AmbientLight(0xffffff, 0.12));
+
+  // Só serve para as esferas não desaparecerem com "Sem ambiente"; com qualquer
+  // HDRI/preset ela fica desligada e a luz vem exclusivamente do ambiente.
+  const luzSemAmbiente = new THREE.AmbientLight(0xffffff, 0.25);
+  luzSemAmbiente.visible = false;
+  cenaBolas.add(luzSemAmbiente);
 
   const ajustarCameraBolas = () => {
     const aspecto = camera.aspect || 1;
@@ -711,8 +719,11 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     definirAmbiente(gerado) {
       if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
       ambienteGerado = gerado;
+      // A mesma textura PMREM alimenta modelo, cromo e a irradiância difusa do
+      // cinza: não há (nem é preciso) uma segunda textura em resolução menor.
       cena.environment = gerado.textura;
       cenaBolas.environment = gerado.textura;
+      luzSemAmbiente.visible = false;
       aplicarCamera();
     },
     aoRedimensionar(acao) {
@@ -750,6 +761,7 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     if (preferencias.ambiente === 'nenhum') {
       cena.environment = null;
       cenaBolas.environment = null;
+      luzSemAmbiente.visible = true;
       cena.background = new THREE.Color(0x121316);
       aplicarCamera();
       return;
