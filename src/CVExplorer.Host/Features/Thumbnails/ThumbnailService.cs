@@ -114,7 +114,7 @@ public sealed class ThumbnailService
         [".ply"] = 2, // splats desenhados com 5 sigma de tamanho projetado
         [".hdr"] = 2, // HDR agora passa pelo tone map (antes saia quase preto)
         [".exr"] = 2,
-        [".tx"] = 2,
+        [".tx"] = 3, // float lido de verdade: os realces entram no tone map
     };
 
     public static string Chave(string caminho, long tamanho, DateTime modificado, int size)

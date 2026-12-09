@@ -19,6 +19,9 @@ internal static class AppPaths
     /// <summary>Modelos convertidos para GLB (USD/Alembic passam pelo Blender uma vez).</summary>
     public static string ModelosDir => Path.Combine(Root, "modelos");
 
+    /// <summary>Texturas .tx convertidas para .hdr/.exr (o visualizador precisa dos valores HDR).</summary>
+    public static string HdriDir => Path.Combine(Root, "hdri");
+
     public static string LogsDir => Path.Combine(Root, "logs");
 
     public static string UiDir { get; } = Path.Combine(AppContext.BaseDirectory, "ui");
@@ -36,6 +39,7 @@ internal static class AppPaths
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(ThumbsDir);
         Directory.CreateDirectory(ModelosDir);
+        Directory.CreateDirectory(HdriDir);
         Directory.CreateDirectory(LogsDir);
     }
 }

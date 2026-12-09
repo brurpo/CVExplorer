@@ -87,6 +87,7 @@
   "previa.latlong": "Ver como ambiente",
   "previa.imagemNormal": "Ver imagem",
   "previa.falhou": "Não deu para abrir a prévia: {mensagem}",
+  "previa.semHdr": "Não foi possível ler os valores HDR deste arquivo",
   "previa.semModelo": "Sem visualizador para .{ext}",
   "previa.semGeometria": "O modelo não tem geometria legível",
   "menu.criarPastasModelo": "Criar pastas do modelo…",

@@ -548,10 +548,10 @@ function prepararBarra() {
       try {
         const escolha = await call('fs.pickFile', {
           titulo: t('previa.carregarHdri'),
-          filtro: 'HDR/EXR (*.hdr;*.exr)|*.hdr;*.exr|Todos os arquivos (*.*)|*.*',
+          filtro: 'HDR/EXR/TX (*.hdr;*.exr;*.tx)|*.hdr;*.exr;*.tx|Todos os arquivos (*.*)|*.*',
         });
         if (!escolha?.caminho) return;
-        await atual?.carregarHdri?.(escolha.caminho, fmt.extensao(escolha.caminho));
+        await atual?.carregarHdri?.(escolha.caminho);
         prepararBarra();
       } catch (erro) {
         falhou(erro);
@@ -599,9 +599,12 @@ async function abrirImagem(caminho) {
 async function abrirAmbiente(caminho) {
   const ext = fmt.extensao(caminho);
   const categoria = fmt.categoria(ext);
+  // .tx guarda a mesma faixa do .hdr/.exr, mas dentro de um TIFF: o host converte para
+  // um formato que o three.js abra sem achatar os realces.
+  const ehHdri = ext === 'hdr' || ext === 'exr' || ext === 'tx';
 
   // Guarda o que precisa antes de `iniciarCena` trocar o `atual`.
-  const dados = ext === 'hdr' || ext === 'exr'
+  const dados = ehHdri
     ? null
     : await call('fs.preview', { caminho, max: 3200 });
 
@@ -611,9 +614,10 @@ async function abrirAmbiente(caminho) {
     semModelo: true,
     aoPreparar: async (contexto) => {
       let textura;
-      if (ext === 'hdr' || ext === 'exr') {
-        const { url } = await call('fs.arquivoUrl', { caminho });
-        textura = await ambiente.carregarHdri(url, ext);
+      if (ehHdri) {
+        const preparado = await call('fs.hdriUrl', { caminho });
+        if (!preparado?.url) throw new Error(t('previa.semHdr'));
+        textura = await ambiente.carregarHdri(preparado.url, preparado.extensao);
       } else {
         textura = await new THREE.TextureLoader().loadAsync(`data:${dados.mime};base64,${dados.dados}`);
       }
@@ -1162,9 +1166,10 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     }
   };
 
-  atual.carregarHdri = async (caminho, ext) => {
-    const { url } = await call('fs.arquivoUrl', { caminho });
-    atual.hdriTextura = await ambiente.carregarHdri(url, ext);
+  atual.carregarHdri = async (caminho) => {
+    const preparado = await call('fs.hdriUrl', { caminho });
+    if (!preparado?.url) throw new Error(t('previa.semHdr'));
+    atual.hdriTextura = await ambiente.carregarHdri(preparado.url, preparado.extensao);
     preferencias.ambiente = 'hdri';
     salvarPreferencias();
 

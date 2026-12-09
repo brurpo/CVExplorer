@@ -270,9 +270,12 @@ No estilo do Explorer, sem lista de projetos:
   `nome.pdf.bak`; **Descartar** volta ao arquivo original. Não é reescrita de texto (reflow): é
   conteúdo novo, páginas e valores de formulário.
 - **Ambiente e tone mapping na prévia 3D**: presets de HDRI **gerados na hora** (Estúdio, Pôr do sol,
-  Noite, Neve — nada é baixado), **Carregar HDRI…** para um `.hdr`/`.exr` do usuário e o botão
+  Noite, Neve — nada é baixado), **Carregar HDRI…** para um `.hdr`/`.exr`/`.tx` do usuário e o botão
   **Ver como ambiente**, que abre a imagem atual como panorama lat-long (equiretangular) com a câmera
-  dentro dele. A cena renderiza com **ACES** (HDR linear, sRGB na saída) e **exposição em EV**, com
+  dentro dele. O `.tx` do maketx guarda os mesmos valores HDR num TIFF (ou EXR) tiled: o app converte
+  uma vez para `.hdr`/`.exr` num cache em `%LOCALAPPDATA%\CVExplorer\hdri`, então o sol do panorama
+  continua acima de 1 e o **ACES** tem o que comprimir. A cena renderiza com **ACES** (HDR linear,
+  sRGB na saída) e **exposição em EV**, com
   leitura do valor e botão **0 EV** para voltar ao padrão. Na prévia 3D, três referências ficam fixas
   à direita do quadro para conferir reflexo, exposição e cor sem sair do enquadramento: a esfera
   **cromo** (espelho exato do cubemap), a esfera **cinza** (difusa, ~18% de refletância) e um
@@ -343,7 +346,7 @@ um ícone genérico o app lê o **grupo de ícones do próprio PE** (`PrivateExt
 | **PSD / PSB** | handler do Photoshop (Shell) → Magick.NET (composição achatada) |
 | **AI / PDF** | **pdf.js desenha a primeira página** (o `.ai` é um PDF por dentro). Os bytes vêm pelo bridge (`pdf.dados`), não pela URL de loopback — aquela é outra origem e o `fetch` do pdf.js é barrado. Sem página desenhável (protegido, corrompido), fica o **ícone de PDF** |
 | **SVG** | Magick.NET |
-| **EXR / HDR / TX** | HDR é luz linear: o ffmpeg reduz o arquivo durante a leitura (um panorama 16k não cabe inteiro na memória) e o Magick.NET realça a exposição e converte para sRGB. O `.tx` do maketx não tem coder próprio — o formato sai do cabeçalho (TIFF ou EXR) — e o EXR tiled com mips, que o Magick recusa, é aberto pelo ffmpeg |
+| **EXR / HDR / TX** | HDR é luz linear: o ffmpeg reduz o arquivo durante a leitura (um panorama 16k não cabe inteiro na memória) e o Magick.NET realça a exposição e converte para sRGB. O `.tx` do maketx não tem coder próprio — o formato sai do cabeçalho (TIFF ou EXR). No **TIFF float tiled** (deflate + preditor de ponto flutuante) o Magick do app não serve: ele é Q8 e achataria tudo em [0,1] antes do realce, então esses arquivos são lidos por um decodificador próprio (`TiffFloatReader`: tiles, preditor 2/3, float32/half) que preserva os valores e alimenta tanto a miniatura quanto o visualizador de ambiente. O EXR tiled com mips, que o Magick recusa, é aberto pelo ffmpeg |
 | **.blend** | **miniatura embutida no próprio arquivo** (bloco `TEST`), lida antes do Shell — instantânea, sem abrir o Blender. Funciona com arquivo comprimido (zstd, que é o padrão ao salvar) e com o cabeçalho novo do Blender 5 (`BLENDER17-01v0502`), por isso a leitura é por **varredura validada** do bloco, não por posição fixa |
 | **OBJ, FBX, GLB, GLTF, STL, USDZ, DAE** | **render próprio em 3D** (three.js em Web Worker + WebGL), câmera em 3/4 |
 | **PLY** | malha pelo `PLYLoader`; se o arquivo for de **Gaussian Splats** (`f_dc_`, `opacity`, `scale_`), o app desenha os splats com shader próprio (cor pelos coeficientes de SH, opacidade com queda gaussiana e tamanho projetado: `escala × focal / profundidade`, com o quad cobrindo 5σ do splat). A nuvem é **reordenada por profundidade a cada mudança de câmera** (counting sort, ~2 ms para 500 mil splats): sem isso o alpha blending desenha splat de trás por cima dos da frente |

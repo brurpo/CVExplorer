@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CVExplorer.Host.Features.Media;
 using ImageMagick;
 
 namespace CVExplorer.Host.Features.Thumbnails;
@@ -44,6 +45,20 @@ internal static class HdrImage
     {
         var formato = Detectar(caminho);
 
+        // O .tx em TIFF tem preditor de ponto flutuante: o Magick do app e Q8 e
+        // achataria a faixa em [0,1] antes de qualquer realce. Lendo os floats aqui
+        // a miniatura mostra o mesmo ceu que o visualizador de ambiente.
+        if (formato is Formato.Tiff)
+        {
+            var linear = await Task.Run(
+                () => TiffFloatReader.Ler(caminho, ct),
+                ct).ConfigureAwait(false);
+            if (linear is not null)
+            {
+                return await Task.Run(() => Montar(linear, lado), ct).ConfigureAwait(false);
+            }
+        }
+
         // O ffmpeg reduz durante a leitura (um panorama 16k nao cabe inteiro na
         // memoria) e le os EXR tiled/mip que o Magick recusa. O .tx em TIFF fica
         // com o Magick: o ffmpeg nao tem decoder de TIFF.
@@ -55,6 +70,99 @@ internal static class HdrImage
 
         // Decodificar e CPU puro: fora da thread do bridge para a interface nao travar.
         return await Task.Run(() => Decodificar(caminho, formato, extraido, lado), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reduz e revela um HDR ja em floats. A media acontece em luz linear (reduzir
+    /// depois do gamma escureceria a imagem) e o realce e por canal, como o AutoLevel.
+    /// </summary>
+    private static MagickImage? Montar(TiffFloatReader.Resultado linear, int lado)
+    {
+        var largura = linear.Largura;
+        var altura = linear.Altura;
+        var passo = lado > 0 && Math.Max(largura, altura) > lado
+            ? (int)Math.Ceiling(Math.Max(largura, altura) / (double)lado)
+            : 1;
+
+        var saidaLargura = Math.Max(1, largura / passo);
+        var saidaAltura = Math.Max(1, altura / passo);
+        var acumulado = new float[saidaLargura * saidaAltura * 3];
+        var contagem = new int[saidaLargura * saidaAltura];
+
+        for (var y = 0; y < altura; y++)
+        {
+            var destinoY = Math.Min(y / passo, saidaAltura - 1);
+            for (var x = 0; x < largura; x++)
+            {
+                var destinoX = Math.Min(x / passo, saidaLargura - 1);
+                var alvo = (destinoY * saidaLargura) + destinoX;
+                var origem = ((y * largura) + x) * 4;
+                var expoente = linear.Rgbe[origem + 3];
+                if (expoente == 0)
+                {
+                    continue;
+                }
+
+                var escala = MathF.Pow(2f, expoente - 136);
+                acumulado[(alvo * 3) + 0] += linear.Rgbe[origem] * escala;
+                acumulado[(alvo * 3) + 1] += linear.Rgbe[origem + 1] * escala;
+                acumulado[(alvo * 3) + 2] += linear.Rgbe[origem + 2] * escala;
+                contagem[alvo]++;
+            }
+        }
+
+        var minimo = new[] { float.MaxValue, float.MaxValue, float.MaxValue };
+        var maximo = new float[3];
+        for (var i = 0; i < acumulado.Length; i += 3)
+        {
+            var divisor = Math.Max(1, contagem[i / 3]);
+            for (var canal = 0; canal < 3; canal++)
+            {
+                var valor = acumulado[i + canal] / divisor;
+                if (valor < minimo[canal])
+                {
+                    minimo[canal] = valor;
+                }
+
+                if (valor > maximo[canal])
+                {
+                    maximo[canal] = valor;
+                }
+            }
+        }
+
+        var bytes = new byte[saidaLargura * saidaAltura * 3];
+        for (var i = 0; i < acumulado.Length; i += 3)
+        {
+            var divisor = Math.Max(1, contagem[i / 3]);
+            for (var canal = 0; canal < 3; canal++)
+            {
+                var faixa = maximo[canal] - minimo[canal];
+                var normalizado = faixa > 1e-6f
+                    ? (acumulado[i + canal] / divisor - minimo[canal]) / faixa
+                    : 0f;
+                var srgb = MathF.Pow(Math.Clamp(normalizado, 0f, 1f), 1f / 2.2f);
+                bytes[i + canal] = (byte)Math.Clamp((int)MathF.Round(srgb * 255f), 0, 255);
+            }
+        }
+
+        try
+        {
+            var settings = new MagickReadSettings
+            {
+                Width = (uint)saidaLargura,
+                Height = (uint)saidaAltura,
+                Format = MagickFormat.Rgb,
+                Depth = 8,
+            };
+
+            return new MagickImage(bytes, settings);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao montar a imagem do .tx {linear.Largura}x{linear.Altura}", ex);
+            return null;
+        }
     }
 
     private static MagickImage? Decodificar(string caminho, Formato formato, byte[]? extraido, int lado)

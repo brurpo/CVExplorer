@@ -61,6 +61,9 @@ public sealed class AppHost
 
     public FfmpegLocator Ffmpeg { get; }
 
+    /// <summary>Texturas .tx convertidas para um formato que o visualizador lê como HDR.</summary>
+    public HdriSource Hdri { get; }
+
     public MediaProbe Probe { get; }
 
     public TranscodeService Transcode { get; }
@@ -105,6 +108,7 @@ public sealed class AppHost
         _ = Template; // cria o modelo-projeto.json na primeira execução
 
         Ffmpeg = new FfmpegLocator(Settings);
+        Hdri = new HdriSource(Ffmpeg);
         Probe = new MediaProbe(Ffmpeg);
         Transcode = new TranscodeService(Ffmpeg);
         Previa = new PreviewStreamService(Ffmpeg);

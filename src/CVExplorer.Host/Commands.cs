@@ -314,6 +314,25 @@ public static class Commands
             });
         });
 
+        // Textura de ambiente com os valores HDR preservados (.hdr/.exr crus, .tx convertido).
+        Add("fs.hdriUrl", async (args, ct) =>
+        {
+            var caminho = Str(args, "caminho");
+            var preparado = await host.Hdri.PrepararAsync(caminho, ct).ConfigureAwait(false);
+            if (preparado is null)
+            {
+                return new { ok = false, erro = "formato sem leitura HDR" };
+            }
+
+            return new
+            {
+                ok = true,
+                url = host.Player.RegistrarArquivo(preparado.Caminho),
+                extensao = preparado.Extensao,
+                nome = Path.GetFileName(caminho),
+            };
+        });
+
         // Modelo 3D pronto para o visualizador: caminho direto ou GLB convertido pelo Blender.
         Add("modelo.arquivo", async (args, ct) =>
         {
