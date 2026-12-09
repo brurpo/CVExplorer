@@ -50,7 +50,7 @@ export function numero(valor) {
 }
 
 export const CATEGORIAS = {
-  imagem: ['jpg', 'jpeg', 'png', 'tif', 'tiff', 'psd', 'psb', 'ai', 'svg', 'exr', 'gif', 'bmp', 'webp', 'tga', 'dpx', 'heic', 'jxl'],
+  imagem: ['jpg', 'jpeg', 'png', 'tif', 'tiff', 'psd', 'psb', 'ai', 'svg', 'exr', 'hdr', 'tx', 'gif', 'bmp', 'webp', 'tga', 'dpx', 'heic', 'jxl'],
   video: ['mp4', 'mov', 'mxf', 'avi', 'mkv', 'wmv', 'webm', 'm4v', 'mpg', 'mpeg', 'mts', 'm2ts', 'r3d', 'braw'],
   audio: ['wav', 'mp3', 'aif', 'aiff', 'flac', 'm4a', 'ogg', 'aac'],
   modelo3d: ['blend', 'obj', 'fbx', 'usd', 'usda', 'usdc', 'usdz', 'glb', 'gltf', 'dae', 'abc', 'ply', 'ma', 'mb', 'c4d', 'stl'],

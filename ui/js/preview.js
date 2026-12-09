@@ -10,7 +10,7 @@ const nomeEl = document.getElementById('preview-nome');
 const corpoEl = document.getElementById('preview-corpo');
 const metaEl = document.getElementById('preview-meta');
 
-const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'tga', 'dpx'];
+const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'hdr', 'tx', 'tga', 'dpx'];
 
 const LARGURA_PADRAO = 320;
 const LARGURA_MINIMA = 240;

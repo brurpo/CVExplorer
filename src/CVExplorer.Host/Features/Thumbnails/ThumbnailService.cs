@@ -35,7 +35,7 @@ public sealed class ThumbnailService
     private static readonly HashSet<string> ImagensMagick = new(StringComparer.OrdinalIgnoreCase)
     {
         ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".tga",
-        ".psd", ".psb", ".svg", ".exr", ".hdr", ".dds", ".ico", ".heic", ".jxl", ".dpx",
+        ".psd", ".psb", ".svg", ".dds", ".ico", ".heic", ".jxl", ".dpx",
     };
 
     private static readonly HashSet<string> Videos = new(StringComparer.OrdinalIgnoreCase)
@@ -112,6 +112,9 @@ public sealed class ThumbnailService
     private static readonly Dictionary<string, int> VersaoFormato = new(StringComparer.OrdinalIgnoreCase)
     {
         [".ply"] = 2, // splats desenhados com 5 sigma de tamanho projetado
+        [".hdr"] = 2, // HDR agora passa pelo tone map (antes saia quase preto)
+        [".exr"] = 2,
+        [".tx"] = 2,
     };
 
     public static string Chave(string caminho, long tamanho, DateTime modificado, int size)
@@ -277,17 +280,29 @@ public sealed class ThumbnailService
             }
         }
 
-        // 2) Shell: melhor resultado para formatos com handler instalado (PSD/AI/PDF).
+        // 2) HDR (.hdr/.exr/.tx) antes do Shell: e luz linear e precisa de tone map —
+        // um handler do Windows devolveria a cena noturna preta. O .tx ainda tem o
+        // formato lido do cabecalho (TIFF ou EXR tiled).
+        if (HdrImage.Eh(caminho))
+        {
+            var hdr = await RenderHdrAsync(caminho, size, ct).ConfigureAwait(false);
+            if (hdr is not null)
+            {
+                return hdr;
+            }
+        }
+
+        // 3) Shell: melhor resultado para formatos com handler instalado (PSD/AI/PDF).
         var shell = await ShellThumbnail.GetPngAsync(caminho, size, ct).ConfigureAwait(false);
         if (shell is not null)
         {
             return shell;
         }
 
-        // 3) Decoders proprios.
-        if (ImagensMagick.Contains(ext))
+        // 4) Decoders proprios.
+        if (!HdrImage.Eh(caminho) && ImagensMagick.Contains(ext))
         {
-            var magick = await Task.Run(() => RenderMagick(caminho, size, ext), ct).ConfigureAwait(false);
+            var magick = await Task.Run(() => RenderMagick(caminho, size), ct).ConfigureAwait(false);
             if (magick is not null)
             {
                 return magick;
@@ -303,7 +318,7 @@ public sealed class ThumbnailService
             }
         }
 
-        // 4) Sem miniatura: a interface mostra o icone real do Windows (icone.obter), que
+        // 5) Sem miniatura: a interface mostra o icone real do Windows (icone.obter), que
         // e PNG de 256 px — melhor do que gravar um icone de 32 px no cache de miniaturas.
         return null;
     }
@@ -365,7 +380,34 @@ public sealed class ThumbnailService
         }
     }
 
-    private static byte[]? RenderMagick(string caminho, int size, string ext)
+    private async Task<byte[]?> RenderHdrAsync(string caminho, int size, CancellationToken ct)
+    {
+        try
+        {
+            using var imagem = await HdrImage.AbrirAsync(caminho, _ffmpeg.Ffmpeg, size, ct)
+                .ConfigureAwait(false);
+            if (imagem is null)
+            {
+                return null;
+            }
+
+            using var memoria = new MemoryStream();
+            imagem.Format = MagickFormat.Png;
+            imagem.Write(memoria);
+            return memoria.ToArray();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao gerar miniatura do HDR {caminho}", ex);
+            return null;
+        }
+    }
+
+    private static byte[]? RenderMagick(string caminho, int size)
     {
         try
         {
@@ -376,14 +418,6 @@ public sealed class ThumbnailService
 
             using var image = new MagickImage(caminho, settings);
             image.AutoOrient();
-
-            if (ext.Equals(".exr", StringComparison.OrdinalIgnoreCase)
-                || ext.Equals(".hdr", StringComparison.OrdinalIgnoreCase))
-            {
-                // EXR/HDR sao lineares: sem isso a miniatura sai praticamente preta.
-                image.AutoLevel();
-                image.ColorSpace = ColorSpace.sRGB;
-            }
 
             image.Thumbnail(new MagickGeometry((uint)size, (uint)size) { Greater = true });
 

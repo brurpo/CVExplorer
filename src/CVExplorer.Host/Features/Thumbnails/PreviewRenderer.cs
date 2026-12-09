@@ -16,7 +16,11 @@ public static class PreviewRenderer
         ".svg",
     };
 
-    public static (string? Mime, string? Dados) Render(string caminho, int ladoMaximo)
+    public static async Task<(string? Mime, string? Dados)> RenderAsync(
+        string caminho,
+        int ladoMaximo,
+        string? ffmpeg,
+        CancellationToken ct = default)
     {
         try
         {
@@ -34,19 +38,26 @@ public static class PreviewRenderer
                 return ("image/svg+xml", Convert.ToBase64String(bytes));
             }
 
-            using var imagem = new MagickImage(caminho);
-            imagem.AutoOrient();
+            // HDR e .tx tem caminho proprio: sao luz linear (precisam de tone map) e
+            // o .tx nao tem coder proprio no Magick — o formato real vem do cabecalho.
+            var ehHdr = HdrImage.Eh(caminho);
+            using var imagem = ehHdr
+                ? await HdrImage.AbrirAsync(caminho, ffmpeg, ladoMaximo, ct).ConfigureAwait(false)
+                : new MagickImage(caminho);
 
-            if (imagem.Width > ladoMaximo || imagem.Height > ladoMaximo)
+            if (imagem is null)
             {
-                imagem.Thumbnail(new MagickGeometry((uint)ladoMaximo, (uint)ladoMaximo) { Greater = true });
+                return (null, null);
             }
 
-            var extensao = Path.GetExtension(caminho).ToLowerInvariant();
-            if (extensao is ".exr" or ".hdr")
+            if (!ehHdr)
             {
-                imagem.AutoLevel();
-                imagem.ColorSpace = ColorSpace.sRGB;
+                imagem.AutoOrient();
+
+                if (imagem.Width > ladoMaximo || imagem.Height > ladoMaximo)
+                {
+                    imagem.Thumbnail(new MagickGeometry((uint)ladoMaximo, (uint)ladoMaximo) { Greater = true });
+                }
             }
 
             // Alpha se perde em JPEG; nesses casos manda PNG.
@@ -75,6 +86,10 @@ public static class PreviewRenderer
 
             var mime = temAlpha ? "image/png" : "image/jpeg";
             return (mime, Convert.ToBase64String(memoria.ToArray()));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

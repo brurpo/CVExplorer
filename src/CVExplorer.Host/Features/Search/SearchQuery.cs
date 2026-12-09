@@ -32,7 +32,7 @@ public sealed class SearchQuery
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
             ["video"] = new[] { ".mp4", ".mov", ".mxf", ".avi", ".mkv", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".r3d", ".braw" },
-            ["imagem"] = new[] { ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".psd", ".psb", ".ai", ".svg", ".exr", ".gif", ".bmp", ".webp", ".tga", ".dpx", ".heic", ".cr2", ".nef", ".arw" },
+            ["imagem"] = new[] { ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".psd", ".psb", ".ai", ".svg", ".exr", ".hdr", ".tx", ".gif", ".bmp", ".webp", ".tga", ".dpx", ".heic", ".cr2", ".nef", ".arw" },
             ["audio"] = new[] { ".wav", ".mp3", ".aif", ".aiff", ".flac", ".m4a", ".ogg", ".aac" },
             ["3d"] = new[] { ".blend", ".obj", ".fbx", ".usd", ".usda", ".usdc", ".usdz", ".glb", ".gltf", ".ma", ".mb", ".c4d", ".abc", ".stl" },
             ["documento"] = new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".csv", ".md" },

@@ -558,10 +558,12 @@ public static class Commands
         });
 
         // Pre-visualizacao entregue como bytes (base64): nao depende de host virtual.
-        Add("fs.preview", (args, _) =>
+        Add("fs.preview", async (args, ct) =>
         {
-            var (mime, dados) = PreviewRenderer.Render(Str(args, "caminho"), Int(args, "max", 1600));
-            return Task.FromResult<object?>(new { mime, dados });
+            var (mime, dados) = await PreviewRenderer
+                .RenderAsync(Str(args, "caminho"), Int(args, "max", 1600), host.Ffmpeg.Ffmpeg, ct)
+                .ConfigureAwait(false);
+            return new { mime, dados };
         });
 
         Add("fs.reveal", (args, _) =>

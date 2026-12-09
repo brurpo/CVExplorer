@@ -271,7 +271,7 @@ No estilo do Explorer, sem lista de projetos:
 - **Pré-visualização lateral sempre no lugar**: o painel abre junto com o app e fica visível (com
   estado vazio) até você recolher — pelo **⟩** do painel ou pelo botão no topo. Nada de abrir/fechar
   sozinho: era isso que roubava largura da grade e fazia o duplo clique acertar outro arquivo
-  (a linha se mexia embaixo do cursor). Mostra imagem em tamanho real (PSD, EXR, TIFF, SVG…),
+  (a linha se mexia embaixo do cursor). Mostra imagem em tamanho real (PSD, EXR, HDR, TX, TIFF, SVG…),
   player de vídeo (com o quadro centralizado na vertical) e metadados: tamanho, dimensões, duração,
   bitrate, **codec**, **entrelaçado (sim/não)**, **canal alpha (sim/não)**, modificado, criado em,
   tipo e caminho. A largura é arrastável (divisória à esquerda; duplo clique volta ao padrão) e o
@@ -329,7 +329,7 @@ um ícone genérico o app lê o **grupo de ícones do próprio PE** (`PrivateExt
 | **PSD / PSB** | handler do Photoshop (Shell) → Magick.NET (composição achatada) |
 | **AI / PDF** | **pdf.js desenha a primeira página** (o `.ai` é um PDF por dentro). Os bytes vêm pelo bridge (`pdf.dados`), não pela URL de loopback — aquela é outra origem e o `fetch` do pdf.js é barrado. Sem página desenhável (protegido, corrompido), fica o **ícone de PDF** |
 | **SVG** | Magick.NET |
-| **EXR / HDR** | Magick.NET (com ajuste de exposição para não sair preta) |
+| **EXR / HDR / TX** | HDR é luz linear: o ffmpeg reduz o arquivo durante a leitura (um panorama 16k não cabe inteiro na memória) e o Magick.NET realça a exposição e converte para sRGB. O `.tx` do maketx não tem coder próprio — o formato sai do cabeçalho (TIFF ou EXR) — e o EXR tiled com mips, que o Magick recusa, é aberto pelo ffmpeg |
 | **.blend** | **miniatura embutida no próprio arquivo** (bloco `TEST`), lida antes do Shell — instantânea, sem abrir o Blender. Funciona com arquivo comprimido (zstd, que é o padrão ao salvar) e com o cabeçalho novo do Blender 5 (`BLENDER17-01v0502`), por isso a leitura é por **varredura validada** do bloco, não por posição fixa |
 | **OBJ, FBX, GLB, GLTF, STL, USDZ, DAE** | **render próprio em 3D** (three.js em Web Worker + WebGL), câmera em 3/4 |
 | **PLY** | malha pelo `PLYLoader`; se o arquivo for de **Gaussian Splats** (`f_dc_`, `opacity`, `scale_`), o app desenha os splats com shader próprio (cor pelos coeficientes de SH, opacidade com queda gaussiana e tamanho projetado: `escala × focal / profundidade`, com o quad cobrindo 5σ do splat). A nuvem é **reordenada por profundidade a cada mudança de câmera** (counting sort, ~2 ms para 500 mil splats): sem isso o alpha blending desenha splat de trás por cima dos da frente |

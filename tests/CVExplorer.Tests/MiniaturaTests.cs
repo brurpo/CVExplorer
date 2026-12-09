@@ -1,4 +1,6 @@
 using CVExplorer.Host.Features.Thumbnails;
+using ImageMagick;
+using ImageMagick.Drawing;
 
 namespace CVExplorer.Tests;
 
@@ -69,6 +71,67 @@ public sealed class MiniaturaTests
         try
         {
             Assert.True(ThumbnailService.EhDocumentoPdf(caminho));
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
+    }
+
+    [Fact]
+    public async Task TexturaTxEhAbertaPeloCabecalho()
+    {
+        // O maketx grava .tx como TIFF (ou EXR) tiled: a extensao nao tem coder
+        // proprio no Magick, entao o formato tem que sair do cabecalho do arquivo.
+        var caminho = ArquivoTemp(".tx", Array.Empty<byte>());
+        try
+        {
+            using (var original = new MagickImage(MagickColors.Orange, 32u, 16u))
+            {
+                original.Write(caminho, MagickFormat.Tiff);
+            }
+
+            using var lida = await HdrImage.AbrirAsync(caminho, ffmpeg: null, 32, CancellationToken.None);
+
+            Assert.NotNull(lida);
+            Assert.Equal(32u, lida!.Width);
+            Assert.Equal(16u, lida.Height);
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
+    }
+
+    [Fact]
+    public async Task HdrEhReveladoAntesDeVirarImagem()
+    {
+        // HDR e luz linear: sem tone map a miniatura sai praticamente preta.
+        var caminho = ArquivoTemp(".hdr", Array.Empty<byte>());
+        try
+        {
+            using (var original = new MagickImage(MagickColors.Black, 64u, 32u))
+            {
+                new Drawables().FillColor(new MagickColor("#c8c8c8")).Rectangle(0, 0, 31, 31).Draw(original);
+                original.Write(caminho, MagickFormat.Hdr);
+            }
+
+            double Media(byte[] bytes)
+            {
+                using var imagem = new MagickImage(bytes);
+                return imagem.Statistics().Composite().Mean;
+            }
+
+            var cru = Media(File.ReadAllBytes(caminho));
+
+            using var lida = await HdrImage.AbrirAsync(caminho, ffmpeg: null, 64, CancellationToken.None);
+            Assert.NotNull(lida);
+
+            using var png = new MemoryStream();
+            lida!.Format = MagickFormat.Png;
+            lida.Write(png);
+
+            Assert.True(Media(png.ToArray()) > cru * 1.2, "o tone map precisa clarear a cena linear");
         }
         finally
         {
