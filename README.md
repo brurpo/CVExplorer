@@ -61,6 +61,14 @@ procurar na hora, o **último ícone da barra** — uma **seta para dentro de um
 diferente do ↻ de atualizar a pasta — faz a mesma verificação do menu (baixa, aplica e reinicia), e
 pulsa enquanto procura.
 
+Quando o `Update.exe` **não consegue aplicar** o pacote (o Windows recusa renomear a pasta de
+instalação porque algum programa está com os arquivos abertos), o app não finge que atualizou: a
+versão baixada fica marcada como pendente, um aviso aparece na abertura dizendo o motivo e a pasta
+envolvida, e o botão **Atualizar** passa a aplicar o pacote que já está no disco. A execução também
+roda fora da pasta de instalação (`Environment.CurrentDirectory` = pasta de dados): os processos
+filhos (WebView2, ffmpeg) herdam o diretório corrente e, se ele fosse a pasta do app, travariam a
+troca de arquivos do atualizador.
+
 > O workflow [.github/workflows/release.yml](.github/workflows/release.yml) faz o mesmo numa
 > máquina limpa, mas só roda por `workflow_dispatch` (Actions ▸ release ▸ Run workflow). Ele não
 > tem gatilho por tag de propósito: a tag criada pelo `vpk upload` republicaria a release por

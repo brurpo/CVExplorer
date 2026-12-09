@@ -30,6 +30,9 @@ async function iniciar() {
   document.getElementById('btn-visualizacao').classList.toggle('ativo', state.visao === 'lista');
   document.getElementById('status-versao').textContent = `v${info.versao}`;
 
+  // Atualização baixada que não chegou a ser aplicada (o updater ficou bloqueado).
+  if (info.atualizacao?.pendente) avisarAtualizacaoPendente(info.atualizacao);
+
   explorer.iniciarExplorer();
   preview.iniciarPreview();
   projetoAtual.iniciarProjetoAtual();
@@ -67,8 +70,7 @@ async function iniciar() {
       const resultado = await call('updates.check', { baixar: true });
 
       if (resultado?.disponivel && resultado.baixado) {
-        ui.toast(t('toast.atualizado'), 'ok', 6000);
-        await call('updates.apply');
+        await aplicarAtualizacao(resultado.versao);
         return;
       }
 
@@ -332,23 +334,82 @@ async function caminhoInicial(config) {
   return roots?.[0]?.caminho ?? null;
 }
 
-function mostrarAtualizacao({ versao }) {
+/**
+ * Aplica a atualização já baixada. O app reinicia no meio da chamada quando dá certo,
+ * então o que interessa aqui é o caminho de erro: sem isso a falha do Update.exe
+ * (arquivos da pasta de instalação em uso) ficava invisível e o usuário achava
+ * que estava atualizado.
+ */
+async function aplicarAtualizacao(versao) {
+  let resultado;
+  try {
+    resultado = await call('updates.apply');
+  } catch (erro) {
+    ui.toast(t('toast.atualizacaoNaoAplicada', { versao: versao ?? '', motivo: erro?.message ?? '?' }), 'erro', 15000);
+    return false;
+  }
+
+  if (resultado?.ok) return true;
+
+  ui.toast(t('toast.atualizacaoNaoAplicada', {
+    versao: versao ?? '',
+    motivo: resultado?.erro ?? '?',
+    pasta: state.info?.atualizacao?.pastaInstalacao ?? '',
+  }), 'erro', 15000);
+  return false;
+}
+
+// O pill tem um handler só: o que muda é a ação da vez (baixar a nova versão ou
+// aplicar a que já está no disco).
+let acaoDoPill = null;
+
+function usarPill(texto, acao) {
   const pill = document.getElementById('btn-atualizacao');
   pill.hidden = false;
-  pill.textContent = t('atualizacao.pill', { versao: versao ?? '' });
+  pill.textContent = texto;
+  acaoDoPill = acao;
 
+  if (pill.dataset.ligado === '1') return;
+  pill.dataset.ligado = '1';
   pill.addEventListener('click', async () => {
+    if (!acaoDoPill) return;
     pill.disabled = true;
-    ui.toast(t('toast.atualizacaoBaixando'), 'info', 3000);
     try {
-      await call('updates.check', { baixar: true });
-      ui.toast(t('toast.atualizado'), 'ok', 6000);
-      await call('updates.apply');
+      await acaoDoPill();
     } catch (erro) {
       ui.toast(t('erro.geral', { mensagem: erro.message }), 'erro');
+    } finally {
       pill.disabled = false;
     }
   });
+}
+
+function mostrarAtualizacao({ versao }) {
+  usarPill(t('atualizacao.pill', { versao: versao ?? '' }), async () => {
+    ui.toast(t('toast.atualizacaoBaixando'), 'info', 3000);
+    await call('updates.check', { baixar: true });
+    ui.toast(t('toast.atualizacaoAplicando'), 'info', 3000);
+    await aplicarAtualizacao(versao);
+  });
+}
+
+/**
+ * Sobrou um pacote baixado de outra sessão: o Update.exe não conseguiu aplicar (a
+ * pasta de instalação estava em uso) e o app voltou na versão antiga. Avisa com o
+ * motivo em vez de deixar o usuário achar que já está atualizado.
+ */
+function avisarAtualizacaoPendente(atualizacao) {
+  const versao = atualizacao.versaoPendente ?? '';
+
+  usarPill(t('atualizacao.aplicarPendente', { versao }), async () => {
+    ui.toast(t('toast.atualizacaoAplicando'), 'info', 3000);
+    await aplicarAtualizacao(versao);
+  });
+
+  ui.toast(t('toast.atualizacaoPendente', {
+    versao,
+    pasta: atualizacao.pastaInstalacao ?? '',
+  }), 'erro', 20000);
 }
 
 iniciar().catch((erro) => {

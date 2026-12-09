@@ -229,6 +229,8 @@
   "config.instalado": "Instalada no sistema: atualiza pelo próprio app.",
   "config.naoAtualizavel": "Rodando fora de um pacote: as atualizações automáticas ficam desligadas.",
   "config.verificarAgora": "Verificar agora",
+  "config.aplicarPendente": "Aplicar atualização baixada",
+  "config.atualizacaoPendente": "A atualização {versao} foi baixada mas o updater não conseguiu trocar os arquivos da pasta {pasta}: eles estavam em uso. Feche os programas que usam essa pasta — ou reinicie o computador — e use “Aplicar atualização baixada”.",
   "config.verificando": "Verificando atualizações…",
   "config.semAtualizacao": "Você já está na versão mais recente ({versao}).",
   "config.falhaVerificar": "Não foi possível verificar atualizações ({motivo}).",
@@ -271,7 +273,10 @@
   "toast.caminhoCopiado": "Caminho copiado.",
   "toast.atualizacaoDisponivel": "Atualização {versao} disponível.",
   "toast.atualizacaoBaixando": "Baixando atualização…",
+  "toast.atualizacaoAplicando": "Aplicando atualização…",
   "toast.atualizado": "Atualização pronta. Reinicie para aplicar.",
+  "toast.atualizacaoNaoAplicada": "A atualização {versao} não foi aplicada: {motivo}",
+  "toast.atualizacaoPendente": "A atualização {versao} foi baixada mas não pôde ser aplicada: o Windows não deixou o atualizador trocar os arquivos da pasta {pasta} (estavam em uso). Feche os programas que estiverem usando essa pasta — ou reinicie o computador — e clique em “Aplicar a atualização {versao}”.",
   "toast.atualizacaoIndisponivel": "Esta cópia não se atualiza sozinha (build de desenvolvimento).",
   "toast.projetoDetectado": "{n} projeto(s) encontrado(s).",
   "toast.semProjetos": "Nenhum projeto novo encontrado.",
@@ -377,5 +382,6 @@
   "erro.copiar": "{n} item(ns) não puderam ser copiados — {erro}",
 
   "unidade.itens": "itens",
-  "atualizacao.pill": "Atualizar para {versao}"
+  "atualizacao.pill": "Atualizar para {versao}",
+  "atualizacao.aplicarPendente": "Aplicar a atualização {versao}"
 }

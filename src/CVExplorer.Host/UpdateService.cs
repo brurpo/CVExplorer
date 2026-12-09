@@ -21,16 +21,37 @@ public sealed class UpdateService
         try
         {
             var gerenciador = Gerenciador();
+
+            // Pacote de outra sessao so conta como pendente se for mais novo que a
+            // versao em execucao: um pacote igual ao atual ficou para tras (aplicado
+            // a mao, por exemplo) e nao ha o que aplicar.
+            var pendente = gerenciador.UpdatePendingRestart;
+            var atrasado = pendente is not null && pendente.Version <= SemanticVersion.Parse(AppInfo.Versao);
+            if (atrasado)
+            {
+                pendente = null;
+            }
+
             return new
             {
                 versao = AppInfo.Versao,
                 atualizavel = gerenciador.IsInstalled,
                 portatil = gerenciador.IsPortable,
-                pendente = gerenciador.UpdatePendingRestart is not null,
+                pendente = pendente is not null,
+                versaoPendente = pendente?.Version.ToString(),
+                // A pasta que o Update.exe precisa trocar: se outro programa estiver
+                // usando (Explorador aberto nela, antivirus), a aplicacao falha.
+                pastaInstalacao = PastaDeInstalacao(),
             };
         }
         catch (NotInstalledException)
         {
+            return new { versao = AppInfo.Versao, atualizavel = false, portatil = false, pendente = false };
+        }
+        catch (Exception ex)
+        {
+            // Estado da atualizacao nunca pode derrubar o app.info (a janela nao abre).
+            Log.Error("Falha ao ler o estado da atualizacao", ex);
             return new { versao = AppInfo.Versao, atualizavel = false, portatil = false, pendente = false };
         }
     }
@@ -90,15 +111,35 @@ public sealed class UpdateService
         await _trava.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_manager is null || _pendente is null)
+            var gerenciador = Gerenciador();
+
+            // O pacote baixado numa sessao anterior continua no disco. Sem olhar o
+            // UpdatePendingRestart, reiniciar o app deixava a atualizacao baixada
+            // parada para sempre e o botao respondia "nada para aplicar".
+            VelopackAsset? alvo;
+            if (_pendente is not null)
+            {
+                await gerenciador.DownloadUpdatesAsync(_pendente).ConfigureAwait(false);
+                alvo = _pendente.TargetFullRelease;
+            }
+            else
+            {
+                alvo = gerenciador.UpdatePendingRestart;
+
+                // Pacote igual ou anterior a versao em execucao nao pode ser aplicado.
+                if (alvo is not null && alvo.Version <= SemanticVersion.Parse(AppInfo.Versao))
+                {
+                    alvo = null;
+                }
+            }
+
+            if (alvo is null)
             {
                 return new { ok = false, erro = "Nenhuma atualizacao pronta para aplicar." };
             }
 
-            await _manager.DownloadUpdatesAsync(_pendente).ConfigureAwait(false);
-
             // Portatil: o Velopack extrai a versao nova ao lado e reinicia o app.
-            _manager.ApplyUpdatesAndRestart(_pendente);
+            gerenciador.ApplyUpdatesAndRestart(alvo);
             return new { ok = true };
         }
         catch (Exception ex)
@@ -110,6 +151,17 @@ public sealed class UpdateService
         {
             _trava.Release();
         }
+    }
+
+    /// <summary>
+    /// Pasta que o atualizador precisa substituir. O app roda em "...\current", entao a
+    /// que interessa e a de cima — e a que o usuario precisa liberar quando a aplicacao falha.
+    /// </summary>
+    private static string PastaDeInstalacao()
+    {
+        var atual = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var pai = Path.GetDirectoryName(atual);
+        return string.IsNullOrEmpty(pai) ? atual : pai;
     }
 
     private UpdateManager Gerenciador() =>

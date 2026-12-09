@@ -1337,17 +1337,40 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
   const estadoApp = info?.atualizacao;
   const verificarAgora = document.createElement('button');
   verificarAgora.className = 'btn';
-  verificarAgora.textContent = t('config.verificarAgora');
+  verificarAgora.textContent = estadoApp?.pendente ? t('config.aplicarPendente') : t('config.verificarAgora');
   verificarAgora.disabled = estadoApp ? !estadoApp.atualizavel : true;
   verificarAgora.addEventListener('click', async () => {
     verificarAgora.disabled = true;
+
+    // Pacote já baixado esperando aplicação: não há o que verificar, só aplicar.
+    if (estadoApp?.pendente) {
+      ui.toast(t('toast.atualizacaoAplicando'), 'info', 3000);
+      const aplicado = await call('updates.apply').catch((erro) => ({ ok: false, erro: erro.message }));
+      if (!aplicado?.ok) {
+        ui.toast(t('toast.atualizacaoNaoAplicada', {
+          versao: estadoApp.versaoPendente ?? '',
+          motivo: aplicado?.erro ?? '?',
+          pasta: estadoApp.pastaInstalacao ?? '',
+        }), 'erro', 15000);
+        verificarAgora.disabled = false;
+      }
+      return;
+    }
+
     ui.toast(t('config.verificando'), 'info', 2500);
     try {
       // Uma chamada só: quando existe versão nova ela já vem baixada.
       const resultado = await call('updates.check', { baixar: true });
       if (resultado?.disponivel && resultado.baixado) {
-        ui.toast(t('toast.atualizado'), 'ok', 6000);
-        await call('updates.apply');
+        ui.toast(t('toast.atualizacaoAplicando'), 'info', 3000);
+        const aplicado = await call('updates.apply').catch((erro) => ({ ok: false, erro: erro.message }));
+        if (!aplicado?.ok) {
+          ui.toast(t('toast.atualizacaoNaoAplicada', {
+            versao: resultado.versao ?? '',
+            motivo: aplicado?.erro ?? '?',
+            pasta: estadoApp?.pastaInstalacao ?? '',
+          }), 'erro', 15000);
+        }
         return;
       }
       if (resultado?.motivo === 'atualizado') {
@@ -1372,12 +1395,17 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
     versao: estadoApp?.versao ?? info?.versao ?? '0.0.0',
   });
   const modoAtualizacoes = ui.caixaAviso(
-    estadoApp?.portatil
-      ? t('config.portatil')
-      : estadoApp?.atualizavel
-        ? t('config.instalado')
-        : t('config.naoAtualizavel'),
-    estadoApp?.atualizavel ? 'info' : 'aviso',
+    estadoApp?.pendente
+      ? t('config.atualizacaoPendente', {
+        versao: estadoApp.versaoPendente ?? '',
+        pasta: estadoApp.pastaInstalacao ?? '',
+      })
+      : estadoApp?.portatil
+        ? t('config.portatil')
+        : estadoApp?.atualizavel
+          ? t('config.instalado')
+          : t('config.naoAtualizavel'),
+    estadoApp?.atualizavel && !estadoApp?.pendente ? 'info' : 'aviso',
   );
   blocoAtualizacoes.append(rotuloAtualizacoes, dicaAtualizacoes, modoAtualizacoes, verificarAgora);
 

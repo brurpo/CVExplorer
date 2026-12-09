@@ -11,6 +11,19 @@ internal static class Program
         // para aplicar atualizacoes e hooks de instalacao.
         VelopackApp.Build().Run();
 
+        // A pasta de instalacao nao pode ser o diretorio corrente: os processos filhos
+        // (WebView2, ffmpeg) herdam esse caminho, e o updater precisa renomear a pasta
+        // para aplicar a versao nova — com alguem dentro dela, o Windows recusa.
+        try
+        {
+            AppPaths.EnsureCreated();
+            Environment.CurrentDirectory = AppPaths.Root;
+        }
+        catch
+        {
+            // sem permissao para trocar o diretorio: segue com o padrao do Windows
+        }
+
         // Uma instancia por vez: duas copias competindo pelo cache e pela config
         // causariam miniaturas e configuracoes inconsistentes. Janelas multiplas
         // acontecem dentro do mesmo processo.
