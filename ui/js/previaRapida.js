@@ -35,11 +35,15 @@ const SHADER_MUNDO = `
 
 const SHADER_MUNDO_UV = `
   varying vec3 vNormalW;
+  varying vec3 vNormalLocal;
+  varying vec3 vPosW;
   varying vec2 vUv;
 
   void main() {
     vUv = uv;
     vec4 mundo = modelMatrix * vec4(position, 1.0);
+    vPosW = mundo.xyz;
+    vNormalLocal = normalize(normal);
     vNormalW = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * mundo;
   }
@@ -130,35 +134,65 @@ const SHADER_CINZA = `
 
 const SHADER_CARTAO = `
   uniform sampler2D uCartao;
+  uniform sampler2D uMascara;
   uniform sampler2D uIrradiancia;
+  uniform samplerCube uCubo;
+  uniform vec3 uCameraPos;
   uniform float uTemAmbiente;
   varying vec3 vNormalW;
+  varying vec3 vNormalLocal;
+  varying vec3 vPosW;
   varying vec2 vUv;
 
   ${SHADER_ACES}
 
-  // A textura do cartão é sRGB (foi desenhada em canvas): decodificar aqui mantém o
-  // albedo igual ao de uma carta física, sem depender do formato interno da textura.
+  // As texturas do cartão vêm do canvas em sRGB: decodificar aqui mantém o albedo
+  // igual ao de uma carta física, sem depender do formato interno da textura.
   vec3 srgbParaLinear(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
   }
 
+  vec2 uvEquirect(vec3 direcao) {
+    return vec2(
+      atan(direcao.z, direcao.x) / (2.0 * PI) + 0.5,
+      asin(clamp(direcao.y, -1.0, 1.0)) / PI + 0.5
+    );
+  }
+
   void main() {
     vec3 albedo = srgbParaLinear(texture2D(uCartao, vUv).rgb);
-    vec3 prefil = vec3(0.5);
+    // 1 nas amostras de tinta (mate), 0 no corpo de plástico.
+    float tinta = texture2D(uMascara, vUv).r;
+
+    vec3 n = normalize(vNormalW);
+    vec3 vista = normalize(uCameraPos - vPosW);
+
+    // Quanto a normal sai da face do cartão: 0 no corpo, ~1 no chanfro e na lateral.
+    // O abs() porque o cartão é girado 180° (o chanfro da extrusão fica do outro lado).
+    float chanfro = clamp(1.0 - abs(dot(normalize(vNormalLocal), vec3(0.0, 0.0, 1.0))), 0.0, 1.0);
+
+    vec3 difusa = vec3(0.5);
+    vec3 brilho = vec3(0.0);
 
     if (uTemAmbiente > 0.5) {
-      vec3 n = normalize(vNormalW);
-      vec2 uv = vec2(
-        atan(n.z, n.x) / (2.0 * PI) + 0.5,
-        asin(clamp(n.y, -1.0, 1.0)) / PI + 0.5
-      );
-      prefil = texture2D(uIrradiancia, uv).rgb;
+      difusa = texture2D(uIrradiancia, uvEquirect(n)).rgb;
+
+      // Plástico (IOR ~1.5, com o F0 baixo de um preto brilhante): quase nada de reflexo
+      // de frente e tudo na raspagem — é o que desenha o fio claro do chanfro. A
+      // irradiância entra só para dar o brilho fosco do plástico, não espelho.
+      vec3 direcao = reflect(-vista, n);
+      float cosT = clamp(dot(n, vista), 0.0, 1.0);
+      float fresnel = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
+      vec3 nitido = textureCube(uCubo, direcao).rgb;
+      vec3 fosco = texture2D(uIrradiancia, uvEquirect(direcao)).rgb;
+      // O chanfro é a única parte do corpo que vira para o lado: nele o plástico
+      // espelha o que está em volta, e é essa linha que separa o cartão do fundo.
+      brilho = mix(nitido, fosco, 0.3) * (fresnel + 0.7 * chanfro) * 0.6;
     }
 
-    // Cartão deitado de frente para a câmera: mesma conta da esfera cinza, com o
-    // albedo de cada quadro no lugar do cinza.
-    gl_FragColor = vec4(linearToSrgb(acesFilmic(albedo * prefil)), 1.0);
+    // Corpo quase preto e brilhante; os quadros são tinta mate.
+    vec3 cor = albedo * difusa + brilho * (1.0 - tinta);
+    gl_FragColor = vec4(linearToSrgb(acesFilmic(cor)), 1.0);
   }
 `;
 
@@ -170,42 +204,134 @@ const CORES_CARTAO = [
   [243, 243, 242], [200, 200, 200], [160, 160, 160], [122, 122, 121], [85, 85, 85], [52, 52, 52],
 ];
 
+// Layout do cartão em pixels de textura (6 × 4 quadros com moldura).
+const CARTAO = { colunas: 6, linhas: 4, celula: 64, vao: 6, margem: 26 };
+const CARTAO_LARGURA = CARTAO.margem * 2 + CARTAO.colunas * CARTAO.celula + (CARTAO.colunas - 1) * CARTAO.vao;
+const CARTAO_ALTURA = CARTAO.margem * 2 + CARTAO.linhas * CARTAO.celula + (CARTAO.linhas - 1) * CARTAO.vao;
+
 /**
- * Cartão de cores desenhado em canvas: o albedo de cada quadro vem daqui e a luz vem
- * do mapa de irradiância, então o cartão responde ao ambiente como o resto da cena
- * (não é uma figura colada na tela).
+ * Duas texturas desenhadas em canvas: o albedo (tinta dos quadros sobre o plástico
+ * preto) e a máscara que separa a tinta mate do corpo brilhante. A luz não vem daqui:
+ * vem do mapa de irradiância, então o cartão responde ao ambiente como o resto da cena.
  */
-function criarTexturaCartao() {
-  const colunas = 6;
-  const linhas = 4;
-  const celula = 64;
-  const vao = 6;
-  const margem = 26;
-  const largura = margem * 2 + colunas * celula + (colunas - 1) * vao;
-  const altura = margem * 2 + linhas * celula + (linhas - 1) * vao;
+function criarTexturasCartao() {
+  const desenhar = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = CARTAO_LARGURA;
+    canvas.height = CARTAO_ALTURA;
+    return canvas;
+  };
 
-  const canvas = document.createElement('canvas');
-  canvas.width = largura;
-  canvas.height = altura;
-  const ctx = canvas.getContext('2d');
+  const albedo = desenhar();
+  const ctx = albedo.getContext('2d');
+  // Corpo de plástico quase preto (o brilho vem do shader, não da cor).
+  ctx.fillStyle = '#0e0e10';
+  ctx.fillRect(0, 0, CARTAO_LARGURA, CARTAO_ALTURA);
 
-  // Corpo do cartão e um aro fino, como nas cartas de plástico.
-  ctx.fillStyle = '#151518';
-  ctx.fillRect(0, 0, largura, altura);
-  ctx.strokeStyle = '#33343a';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(2, 2, largura - 4, altura - 4);
+  const mascara = desenhar();
+  const ctxMascara = mascara.getContext('2d');
+  ctxMascara.fillStyle = '#000000';
+  ctxMascara.fillRect(0, 0, CARTAO_LARGURA, CARTAO_ALTURA);
+  ctxMascara.fillStyle = '#ffffff';
 
   CORES_CARTAO.forEach((cor, indice) => {
-    const coluna = indice % colunas;
-    const linha = Math.floor(indice / colunas);
+    const coluna = indice % CARTAO.colunas;
+    const linha = Math.floor(indice / CARTAO.colunas);
+    const x = CARTAO.margem + coluna * (CARTAO.celula + CARTAO.vao);
+    const y = CARTAO.margem + linha * (CARTAO.celula + CARTAO.vao);
+
     ctx.fillStyle = `rgb(${cor[0]}, ${cor[1]}, ${cor[2]})`;
-    ctx.fillRect(margem + coluna * (celula + vao), margem + linha * (celula + vao), celula, celula);
+    ctx.fillRect(x, y, CARTAO.celula, CARTAO.celula);
+    ctxMascara.fillRect(x, y, CARTAO.celula, CARTAO.celula);
   });
 
-  const textura = new THREE.CanvasTexture(canvas);
-  textura.colorSpace = THREE.NoColorSpace;
-  return textura;
+  const texturaAlbedo = new THREE.CanvasTexture(albedo);
+  texturaAlbedo.colorSpace = THREE.NoColorSpace;
+  const texturaMascara = new THREE.CanvasTexture(mascara);
+  texturaMascara.colorSpace = THREE.NoColorSpace;
+  return { albedo: texturaAlbedo, mascara: texturaMascara };
+}
+
+/**
+ * Geometria do cartão: tampo plano (com a textura) e um chanfro mitrado em volta,
+ * com normais próprias — é o chanfro que recebe o reflexo do plástico. A placa é
+ * sempre vista de frente (a câmera do overlay acompanha a câmera principal), então
+ * lateral e fundo não existem: só o que aparece.
+ */
+function criarGeometriaCartao(largura, altura, chanfro) {
+  const meiaLargura = largura / 2;
+  const meiaAltura = altura / 2;
+  const tampoLargura = meiaLargura - chanfro;
+  const tampoAltura = meiaAltura - chanfro;
+  const profundidade = chanfro * 0.75;
+
+  const posicoes = [];
+  const normais = [];
+  const uvs = [];
+
+  const uvDe = (x, y) => [(x + meiaLargura) / largura, (y + meiaAltura) / altura];
+
+  const triangulo = (a, b, c, normal) => {
+    for (const p of [a, b, c]) {
+      posicoes.push(p[0], p[1], p[2]);
+      normais.push(normal[0], normal[1], normal[2]);
+      const [u, v] = uvDe(p[0], p[1]);
+      uvs.push(u, v);
+    }
+  };
+
+  const normalDe = (a, b, c) => {
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [
+      ab[1] * ac[2] - ab[2] * ac[1],
+      ab[2] * ac[0] - ab[0] * ac[2],
+      ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    const t = Math.hypot(...n) || 1;
+    return [n[0] / t, n[1] / t, n[2] / t];
+  };
+
+  // Trapézio do chanfro: aresta do tampo (a→b) e aresta da borda (d→c).
+  const trapezio = (a, b, c, d, esperado) => {
+    let normal = normalDe(a, b, c);
+    if (normal[0] * esperado[0] + normal[1] * esperado[1] + normal[2] * esperado[2] < 0) {
+      [b, d] = [d, b];
+      normal = normalDe(a, b, c);
+    }
+    triangulo(a, b, c, normal);
+    triangulo(a, c, d, normal);
+  };
+
+  const z = profundidade;
+  // Tampo (frente do cartão), normal para a câmera.
+  triangulo([-tampoLargura, -tampoAltura, z], [tampoLargura, -tampoAltura, z], [tampoLargura, tampoAltura, z], [0, 0, 1]);
+  triangulo([-tampoLargura, -tampoAltura, z], [tampoLargura, tampoAltura, z], [-tampoLargura, tampoAltura, z], [0, 0, 1]);
+
+  const bisel = Math.SQRT1_2;
+  // Cima, baixo, direita, esquerda — o chanfro desce da aresta do tampo até a borda.
+  trapezio(
+    [-tampoLargura, tampoAltura, z], [tampoLargura, tampoAltura, z],
+    [meiaLargura, meiaAltura, 0], [-meiaLargura, meiaAltura, 0], [0, bisel, bisel],
+  );
+  trapezio(
+    [-tampoLargura, -tampoAltura, z], [tampoLargura, -tampoAltura, z],
+    [meiaLargura, -meiaAltura, 0], [-meiaLargura, -meiaAltura, 0], [0, -bisel, bisel],
+  );
+  trapezio(
+    [tampoLargura, -tampoAltura, z], [tampoLargura, tampoAltura, z],
+    [meiaLargura, meiaAltura, 0], [meiaLargura, -meiaAltura, 0], [bisel, 0, bisel],
+  );
+  trapezio(
+    [-tampoLargura, -tampoAltura, z], [-tampoLargura, tampoAltura, z],
+    [-meiaLargura, meiaAltura, 0], [-meiaLargura, -meiaAltura, 0], [-bisel, 0, bisel],
+  );
+
+  const geometria = new THREE.BufferGeometry();
+  geometria.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
+  geometria.setAttribute('normal', new THREE.Float32BufferAttribute(normais, 3));
+  geometria.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  return geometria;
 }
 
 /**
@@ -733,27 +859,31 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
   const bolaCromo = new THREE.Mesh(geometriaBola, materialCromo);
   const bolaCinza = new THREE.Mesh(geometriaBola, materialCinza);
-  bolaCromo.position.y = 0.42;
-  bolaCinza.position.y = 0.02;
+  bolaCromo.position.y = 0.44;
+  bolaCinza.position.y = 0.04;
   grupoBolas.add(bolaCromo, bolaCinza);
 
-  // Cartão de cores: um plano virado para a câmera (normal = frente da vista), com o
-  // albedo dos 24 quadros no lugar do cinza da esfera.
-  const texturaCartao = criarTexturaCartao();
+  // Cartão de cores: placa de plástico com chanfro, virada para a câmera. A frente leva
+  // o albedo dos 24 quadros; o corpo, quase preto, pega o reflexo do ambiente com
+  // fresnel — é o que desenha o fio de luz do chanfro.
+  const texturasCartao = criarTexturasCartao();
   const materialCartao = new THREE.ShaderMaterial({
-    uniforms: { ...uniformesBolas, uCartao: { value: texturaCartao } },
+    uniforms: {
+      ...uniformesBolas,
+      uCartao: { value: texturasCartao.albedo },
+      uMascara: { value: texturasCartao.mascara },
+    },
     vertexShader: SHADER_MUNDO_UV,
     fragmentShader: SHADER_CARTAO,
     toneMapped: false,
   });
 
-  const ALTURA_CARTAO = 0.46;
-  const geometriaCartao = new THREE.PlaneGeometry(
-    ALTURA_CARTAO * (texturaCartao.image.width / texturaCartao.image.height),
-    ALTURA_CARTAO,
-  );
+  const ALTURA_CARTAO = 0.34;
+  const LARGURA_CARTAO = ALTURA_CARTAO * (CARTAO_LARGURA / CARTAO_ALTURA);
+  const geometriaCartao = criarGeometriaCartao(LARGURA_CARTAO, ALTURA_CARTAO, 0.012);
+
   const cartaoCores = new THREE.Mesh(geometriaCartao, materialCartao);
-  cartaoCores.position.y = -0.64;
+  cartaoCores.position.y = -0.44;
   grupoBolas.add(cartaoCores);
 
   // Cubemap em resolução cheia (espelho exato) e mapa de irradiância convoluído
@@ -798,7 +928,8 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     cameraBolas.top = 1;
     cameraBolas.bottom = -1;
     cameraBolas.updateProjectionMatrix();
-    grupoBolas.position.x = Math.max(0.2, aspecto - 0.3);
+    // O cartão é o elemento mais largo da coluna: a folga da direita é pensada nele.
+    grupoBolas.position.x = Math.max(0.2, aspecto - 0.42);
   };
   ajustarCameraBolas();
 
@@ -1065,7 +1196,8 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     bolaCinza.material.dispose();
     geometriaCartao.dispose();
     materialCartao.dispose();
-    texturaCartao.dispose();
+    texturasCartao.albedo.dispose();
+    texturasCartao.mascara.dispose();
     renderizador.dispose();
     alvos.forEach((grupo) => {
       grupo.traverse?.((filho) => {

@@ -279,7 +279,9 @@ No estilo do Explorer, sem lista de projetos:
   **cartão ColorChecker de 24 quadros**, de frente para a câmera. Esferas e cartão não usam o PMREM do
   modelo: a luz vem de um mapa de irradiância convoluído por cosseno, então a resposta difusa bate
   com a de um path tracer — e o cartão mostra o albedo de cada quadro multiplicado por essa mesma
-  luz.
+  luz. O corpo do cartão é uma placa de plástico quase preto com chanfro mitrado: as normais
+  inclinadas do chanfro pegam o reflexo do ambiente com Fresnel (quase nada de frente, quase tudo
+  raspando), que é o fio de luz que separa o cartão do fundo; os 24 quadros são tinta mate.
 - **Pré-visualização lateral sempre no lugar**: o painel abre junto com o app e fica visível (com
   estado vazio) até você recolher — pelo **⟩** do painel ou pelo botão no topo. Nada de abrir/fechar
   sozinho: era isso que roubava largura da grade e fazia o duplo clique acertar outro arquivo
