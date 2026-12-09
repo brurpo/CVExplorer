@@ -19,6 +19,103 @@ import * as previaPdf from './previaPdf.js';
 // a aparência do HDRI sem ninguém perceber.
 THREE.ColorManagement.enabled = true;
 
+// Shaders das esferas de referência. Usam ACES e sRGB próprios (o material é um
+// ShaderMaterial, então o renderer não injeta o tone mapping automaticamente).
+const SHADER_MUNDO = `
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+
+  void main() {
+    vec4 mundo = modelMatrix * vec4(position, 1.0);
+    vPosW = mundo.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * mundo;
+  }
+`;
+
+const SHADER_ACES = `
+  uniform float uExposure;
+
+  #define PI 3.141592653589793
+
+  const mat3 ACES_INPUT = mat3(
+    vec3(0.59719, 0.07600, 0.02840),
+    vec3(0.35458, 0.90834, 0.13383),
+    vec3(0.04823, 0.01566, 0.83777)
+  );
+  const mat3 ACES_OUTPUT = mat3(
+    vec3(1.60475, -0.10208, -0.00327),
+    vec3(-0.53108, 1.10813, -0.07276),
+    vec3(-0.07367, -0.00605, 1.07602)
+  );
+
+  vec3 rrtAndOdtFit(vec3 v) {
+    vec3 a = v * (v + 0.0245786) - 0.000090537;
+    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return a / b;
+  }
+
+  vec3 acesFilmic(vec3 color) {
+    color *= uExposure / 0.6;
+    color = ACES_INPUT * color;
+    color = rrtAndOdtFit(color);
+    color = ACES_OUTPUT * color;
+    return clamp(color, 0.0, 1.0);
+  }
+
+  vec3 linearToSrgb(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  }
+`;
+
+const SHADER_CROMO = `
+  uniform samplerCube uCubo;
+  uniform float uTemAmbiente;
+  uniform vec3 uCameraPos;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+
+  ${SHADER_ACES}
+
+  void main() {
+    vec3 cor = vec3(0.02);
+
+    if (uTemAmbiente > 0.5) {
+      vec3 n = normalize(vNormalW);
+      vec3 incidente = normalize(vPosW - uCameraPos);
+      cor = textureCube(uCubo, reflect(incidente, n)).rgb;
+    }
+
+    gl_FragColor = vec4(linearToSrgb(acesFilmic(cor)), 1.0);
+  }
+`;
+
+const SHADER_CINZA = `
+  uniform sampler2D uIrradiancia;
+  uniform vec3 uAlbedo;
+  uniform float uTemAmbiente;
+  varying vec3 vNormalW;
+
+  ${SHADER_ACES}
+
+  void main() {
+    vec3 prefil = vec3(0.5);
+
+    if (uTemAmbiente > 0.5) {
+      vec3 n = normalize(vNormalW);
+      vec2 uv = vec2(
+        atan(n.z, n.x) / (2.0 * PI) + 0.5,
+        asin(clamp(n.y, -1.0, 1.0)) / PI + 0.5
+      );
+      prefil = texture2D(uIrradiancia, uv).rgb;
+    }
+
+    // prefil é E/π; multiplicar pelo albedo dá a radiação lambertiana.
+    gl_FragColor = vec4(linearToSrgb(acesFilmic(uAlbedo * prefil)), 1.0);
+  }
+`;
+
 /**
  * Prévia rápida: uma janela mínima com o item escolhido (barra de espaço no explorador).
  * Imagem, vídeo, modelo 3D ou a mesma imagem aberta como ambiente lat-long.
@@ -517,31 +614,70 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
   const RAIO_BOLA = 0.16;
   const geometriaBola = new THREE.SphereGeometry(RAIO_BOLA, 48, 32);
-  const bolaCromo = new THREE.Mesh(geometriaBola, new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    metalness: 1,
-    roughness: 0.03,
-    envMapIntensity: 1,
-  }));
-  const bolaCinza = new THREE.Mesh(geometriaBola, new THREE.MeshPhysicalMaterial({
-    color: 0x7a7a7a,
-    metalness: 0,
-    // Esfera cinza de referência (~18% de refletância) é puramente difusa: o
-    // specularIntensity 0 remove o reflexo especular do environment que fazia
-    // parecer um HDR borrado. O que sobra é a irradiância difusa do mesmo HDRI.
-    roughness: 1,
-    specularIntensity: 0,
-    envMapIntensity: 1,
-  }));
+
+  const uniformesBolas = {
+    uCubo: { value: null },
+    uIrradiancia: { value: null },
+    uTemAmbiente: { value: 0 },
+    uExposure: { value: preferencias.exposicao },
+    uCameraPos: { value: new THREE.Vector3() },
+    uAlbedo: { value: new THREE.Color(0x7a7a7a) },
+  };
+
+  const materialCromo = new THREE.ShaderMaterial({
+    uniforms: uniformesBolas,
+    vertexShader: SHADER_MUNDO,
+    fragmentShader: SHADER_CROMO,
+    toneMapped: false,
+  });
+
+  const materialCinza = new THREE.ShaderMaterial({
+    uniforms: uniformesBolas,
+    vertexShader: SHADER_MUNDO,
+    fragmentShader: SHADER_CINZA,
+    toneMapped: false,
+  });
+
+  const bolaCromo = new THREE.Mesh(geometriaBola, materialCromo);
+  const bolaCinza = new THREE.Mesh(geometriaBola, materialCinza);
   bolaCromo.position.y = 0.28;
   bolaCinza.position.y = -0.28;
   grupoBolas.add(bolaCromo, bolaCinza);
 
-  // Só serve para as esferas não desaparecerem com "Sem ambiente"; com qualquer
-  // HDRI/preset ela fica desligada e a luz vem exclusivamente do ambiente.
-  const luzSemAmbiente = new THREE.AmbientLight(0xffffff, 0.25);
-  luzSemAmbiente.visible = false;
-  cenaBolas.add(luzSemAmbiente);
+  // Cubemap em resolução cheia (espelho exato) e mapa de irradiância convoluído
+  // por cosseno (difusa). O PMREM do modelo não é usado nas esferas.
+  let cuboBolas = null;
+  let irradianciaBolas = null;
+
+  const liberarMapasBolas = () => {
+    if (cuboBolas) {
+      cuboBolas.dispose();
+      cuboBolas = null;
+    }
+    if (irradianciaBolas) {
+      irradianciaBolas.dispose();
+      irradianciaBolas = null;
+    }
+    uniformesBolas.uCubo.value = null;
+    uniformesBolas.uIrradiancia.value = null;
+    uniformesBolas.uTemAmbiente.value = 0;
+  };
+
+  const definirMapasBolas = (fonte) => {
+    liberarMapasBolas();
+    if (!fonte) return;
+
+    const cubo = ambiente.criarCuboAmbiente(renderizador, fonte);
+    const irradiancia =
+      (fonte.textura && ambiente.criarIrradianciaDeTextura(fonte.textura)) ||
+      ambiente.criarIrradianciaDeCubo(renderizador, cubo.texture);
+
+    cuboBolas = cubo;
+    irradianciaBolas = irradiancia;
+    uniformesBolas.uCubo.value = cubo.texture;
+    uniformesBolas.uIrradiancia.value = irradiancia;
+    uniformesBolas.uTemAmbiente.value = 1;
+  };
 
   const ajustarCameraBolas = () => {
     const aspecto = camera.aspect || 1;
@@ -576,6 +712,7 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     camera.up.copy(eixoY).applyQuaternion(orbita.rotacao);
     camera.lookAt(orbita.alvo);
     camera.updateMatrixWorld();
+    uniformesBolas.uCameraPos.value.copy(camera.position);
     for (const acao of antesDoDesenho) acao();
     renderizador.render(cena, camera);
 
@@ -713,17 +850,14 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
       camera.updateProjectionMatrix();
       cena.background = textura;
       cena.remove(principal, preenchimento, ambienteLuz);
+      definirMapasBolas({ textura });
       contexto.definirAmbiente(ambiente.ambienteDeImagem(renderizador, textura));
       aplicarCamera();
     },
     definirAmbiente(gerado) {
       if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
       ambienteGerado = gerado;
-      // A mesma textura PMREM alimenta modelo, cromo e a irradiância difusa do
-      // cinza: não há (nem é preciso) uma segunda textura em resolução menor.
       cena.environment = gerado.textura;
-      cenaBolas.environment = gerado.textura;
-      luzSemAmbiente.visible = false;
       aplicarCamera();
     },
     aoRedimensionar(acao) {
@@ -743,6 +877,7 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
   atual.aplicarExposicao = (valor) => {
     renderizador.toneMappingExposure = valor;
+    uniformesBolas.uExposure.value = valor;
     aplicarCamera();
   };
 
@@ -760,23 +895,27 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
     if (preferencias.ambiente === 'nenhum') {
       cena.environment = null;
-      cenaBolas.environment = null;
-      luzSemAmbiente.visible = true;
+      liberarMapasBolas();
       cena.background = new THREE.Color(0x121316);
       aplicarCamera();
       return;
     }
 
     if (preferencias.ambiente === 'hdri' && atual?.hdriTextura) {
+      definirMapasBolas({ textura: atual.hdriTextura });
       contexto.definirAmbiente(ambiente.ambienteDeImagem(renderizador, atual.hdriTextura));
       return;
     }
 
-    const gerado = ambiente.gerarPreset(renderizador, preferencias.ambiente);
+    const gerado = ambiente.gerarPreset(renderizador, preferencias.ambiente, (cenaPreset) => {
+      definirMapasBolas({ cena: cenaPreset });
+    });
     if (gerado.textura) {
       // O preset ilumina o modelo; o fundo continua o escuro do app (o cubemap difuso
       // do PMREM não serve como céu — vira uma mancha).
       contexto.definirAmbiente(gerado);
+    } else {
+      liberarMapasBolas();
     }
   };
 
@@ -794,6 +933,7 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
     }
 
     contexto.definirAmbiente(ambiente.ambienteDeImagem(renderizador, atual.hdriTextura));
+    definirMapasBolas({ textura: atual.hdriTextura });
     if (!panorama) cena.background = atual.hdriTextura;
   };
 
@@ -807,6 +947,7 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
       }
     });
     if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
+    liberarMapasBolas();
     geometriaBola.dispose();
     bolaCromo.material.dispose();
     bolaCinza.material.dispose();
