@@ -89,6 +89,8 @@
   "previa.exposicaoReset": "Redefinir exposição para 0 EV",
   "previa.exposicaoValor": "{ev} EV",
   "previa.latlong": "Ver como ambiente",
+  "previa.repeticao": "Repetir",
+  "previa.repeticaoDica": "Quantas vezes a textura se repete no shaderball",
   "previa.verTile": "Ver tile (shaderball)",
   "previa.imagemNormal": "Ver imagem",
   "previa.falhou": "Não deu para abrir a prévia: {mensagem}",

@@ -238,12 +238,63 @@ export async function carregarTexturas(slots, limite = LADO_TEXTURA_PADRAO) {
   return mapa;
 }
 
+/** Mapas de textura que o material usa (na ordem em que a repetição é aplicada). */
+const MAPAS_DO_MATERIAL = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'aoMap',
+  'emissiveMap',
+  'alphaMap',
+  'displacementMap',
+];
+
+/**
+ * Repete as texturas do material `repeticao` vezes (o slider de "repetir" do tile).
+ * As texturas vindas de `carregarTexturas` são compartilhadas pelo cache — mexer no
+ * `repeat` delas mudaria todos os desenhos — então a primeira mudança clona o mapa e
+ * o material passa a usar a cópia.
+ */
+export function definirRepeticao(material, repeticao) {
+  if (!material) return;
+  const n = Math.max(0.01, Number(repeticao) || 1);
+  const proprias = material.userData.texturasRepetidas ?? (material.userData.texturasRepetidas = []);
+  let trocou = false;
+
+  for (const propriedade of MAPAS_DO_MATERIAL) {
+    const mapa = material[propriedade];
+    if (!mapa) continue;
+
+    if (!proprias.includes(mapa)) {
+      const copia = mapa.clone();
+      copia.needsUpdate = true;
+      material[propriedade] = copia;
+      proprias.push(copia);
+      trocou = true;
+    }
+
+    material[propriedade].repeat.set(n, n);
+  }
+
+  // Trocar as instâncias dos mapas pede recompor o programa; só o `repeat` não.
+  if (trocou) material.needsUpdate = true;
+}
+
+/** Descarta o material e as texturas clonadas que a repetição criou. */
+export function descartarMaterial(material) {
+  for (const textura of material?.userData?.texturasRepetidas ?? []) {
+    textura.dispose();
+  }
+  material?.dispose?.();
+}
+
 /**
  * Constrói o MeshPhysicalMaterial a partir dos slots: mapa por papel, troca de canal
  * (ORM/RMA) e inversão (gloss) pelo `onBeforeCompile`. `raioModelo` é o raio da malha
  * em unidades do arquivo: o deslocamento é uma fração dele (ver DESLOCAMENTO).
  */
-export function construirMaterial(slots, mapaTexturas, raioModelo = 1) {
+export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao = 1) {
   const material = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     roughness: 0.55,
@@ -353,6 +404,10 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1) {
     };
     material.customProgramCacheKey = () => trocas.map((t) => t[1]).join('|')
       + trocasVertice.map((t) => t[1]).join('|');
+  }
+
+  if (repeticao && repeticao !== 1) {
+    definirRepeticao(material, repeticao);
   }
 
   return material;
@@ -494,7 +549,7 @@ export async function renderizarMiniatura(pedido, criarCanvas) {
   const esfera = caixa.getBoundingSphere(new THREE.Sphere());
 
   const mapaTexturas = await carregarTexturas(pedido.slots, pedido.ladoTextura ?? LADO_TEXTURA_PADRAO);
-  const material = construirMaterial(pedido.slots, mapaTexturas, esfera.radius);
+  const material = construirMaterial(pedido.slots, mapaTexturas, esfera.radius, pedido.repeticao ?? 1);
   objeto.traverse((no) => {
     if (no.isMesh && no.material?.name === 'MATERIAL') no.material = material;
   });

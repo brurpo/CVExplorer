@@ -5,6 +5,7 @@ import * as thumbs from './thumbnails.js';
 import * as saidaAudio from './saidaAudio.js';
 import * as materiais from './materiais.js';
 import * as material3d from './material3d.js';
+import * as repeticaoTextura from './repeticaoTextura.js';
 
 const painel = document.getElementById('preview');
 const divisor = document.getElementById('divisor-preview');
@@ -12,6 +13,9 @@ const nomeEl = document.getElementById('preview-nome');
 const corpoEl = document.getElementById('preview-corpo');
 const metaEl = document.getElementById('preview-meta');
 const tileBtn = document.getElementById('preview-tile');
+const repeticaoCampo = document.getElementById('preview-repeticao-campo');
+const repeticao = document.getElementById('preview-repeticao');
+const repeticaoValor = document.getElementById('preview-repeticao-valor');
 
 /** Seleção atual do inspetor (para o "Tile" e para descartar detecções atrasadas). */
 let selecaoToken = 0;
@@ -86,6 +90,16 @@ function limparMaterial() {
     tileBtn.hidden = true;
     tileBtn.classList.remove('ativo');
   }
+  if (repeticaoCampo) repeticaoCampo.hidden = true;
+}
+
+/** O slider de repetir só aparece com o tile na tela (a imagem crua não tem tiling). */
+function atualizarRepeticaoUi() {
+  if (repeticaoCampo) repeticaoCampo.hidden = !modoTile;
+  if (repeticao) {
+    repeticao.value = String(repeticaoTextura.ler());
+    if (repeticaoValor) repeticaoValor.textContent = `${repeticao.value}×`;
+  }
 }
 
 function atualizarBotaoTile() {
@@ -114,6 +128,7 @@ async function mostrarTile(token) {
         slots,
         hdri: deteccaoAtual.hdri,
         exposicao: deteccaoAtual.exposicao ?? 0,
+        repeticao: repeticaoTextura.ler(),
       },
       (lado) => {
         const canvas = document.createElement('canvas');
@@ -130,6 +145,7 @@ async function mostrarTile(token) {
     img.alt = deteccaoAtual.material.nome;
     img.src = URL.createObjectURL(blob);
     corpoEl.replaceChildren(img);
+    atualizarRepeticaoUi();
   } catch (erro) {
     if (token === selecaoToken) {
       corpoEl.replaceChildren(placeholder(t('preview.semPreview')));
@@ -145,6 +161,7 @@ async function alternarTile() {
   const token = ++selecaoToken;
   modoTile = !modoTile;
   atualizarBotaoTile();
+  atualizarRepeticaoUi();
 
   if (!modoTile) {
     await mostrarImagem(imagemAtual.caminho, imagemAtual.nome);
@@ -758,6 +775,16 @@ export function iniciarPreview() {
   document.getElementById('preview-fechar').addEventListener('click', () => alternar(false));
   document.getElementById('btn-preview').addEventListener('click', () => alternar());
   tileBtn?.addEventListener('click', () => alternarTile());
+
+  // Reprojeta a textura do shaderball: o tile é redesenhado com o novo tiling.
+  repeticao?.addEventListener('input', () => {
+    const vezes = repeticaoTextura.salvar(repeticao.value);
+    repeticao.value = String(vezes);
+    if (repeticaoValor) repeticaoValor.textContent = `${vezes}×`;
+    if (deteccaoAtual && modoTile) {
+      mostrarTile(++selecaoToken);
+    }
+  });
 
   let abrir = true;
   try {

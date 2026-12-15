@@ -428,6 +428,14 @@ shaderball ali mesmo, no tamanho do painel, sem abrir a prévia. Selecionar a te
 visão combinada já abre o painel no tile, com o botão para voltar à imagem. O botão da barra
 também mudou: a visão combinada ganhou um ícone próprio (esfera com pé), distinto da grade.
 
+**Slider "Repetir" (tiling).** Com o tile na tela — no inspetor e na prévia do espaço — aparece
+o slider **Repetir** (1× a 16×), que multiplica o UV de todos os mapas do material (albedo,
+normal, rugosidade, AO, deslocamento…): serve para ver um detalhe pequeno repetido na peça sem
+sair do shaderball. É uma preferência do app (`cvexplorer:repeticaoTextura`), então o mesmo valor
+vale para os dois lugares e fica guardado; o valor 1× é o mapa exatamente como está no arquivo.
+As texturas originais são compartilhadas pelo cache, então o primeiro ajuste clona os mapas do
+material antes de mexer no `repeat` — as miniaturas da pasta não são afetadas.
+
 ### Como as miniaturas são paralelas
 
 Tudo que decodifica roda fora da thread da interface, em três filas independentes:

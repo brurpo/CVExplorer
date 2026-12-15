@@ -919,6 +919,25 @@ body.arrastando .row, body.arrastando .telha { cursor: grabbing; }
   border-radius: var(--radius-sm);
 }
 
+/* Quantas vezes a textura se repete no tile; abaixo do corpo, só no modo tile. */
+.preview-repeticao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.preview-repeticao input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.preview-repeticao .previa-exposicao-valor { min-width: 22px; text-align: right; }
+
 .preview-corpo {
   flex: 1;
   min-height: 0;

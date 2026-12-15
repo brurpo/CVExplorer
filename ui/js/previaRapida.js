@@ -15,6 +15,7 @@ import * as saidaAudio from './saidaAudio.js';
 import * as previaPdf from './previaPdf.js';
 import * as material3d from './material3d.js';
 import * as materiais from './materiais.js';
+import * as repeticaoTextura from './repeticaoTextura.js';
 import { CORES_CARTAO } from './coresCartao.js';
 
 // ACES trabalha em luz linear e o renderer converte para sRGB na saída. O three r169
@@ -462,6 +463,9 @@ function prepararBarra() {
   const campoExposicao = document.getElementById('previa-exposicao-campo');
   const latlong = document.getElementById('previa-latlong');
   const tile = document.getElementById('previa-tile');
+  const repeticaoCampo = document.getElementById('previa-repeticao-campo');
+  const repeticao = document.getElementById('previa-repeticao');
+  const repeticaoValor = document.getElementById('previa-repeticao-valor');
   const dica = document.querySelector('.previa-rapida-dica');
 
   const eh3d = atual.categoria === 'modelo3d';
@@ -518,6 +522,23 @@ function prepararBarra() {
   }
 
   acoes.hidden = !eh3d && !ehImagem;
+
+  // Quantas vezes a textura se repete no shaderball (o mapa em si pode ser um detalhe
+  // pequeno da peça): só faz sentido no material.
+  if (repeticaoCampo) repeticaoCampo.hidden = !ehMaterial;
+  if (repeticao) {
+    const mostrarValor = () => {
+      if (repeticaoValor) repeticaoValor.textContent = `${repeticao.value}×`;
+    };
+    repeticao.value = String(repeticaoTextura.ler());
+    mostrarValor();
+    repeticao.oninput = () => {
+      const vezes = repeticaoTextura.salvar(repeticao.value);
+      repeticao.value = String(vezes);
+      mostrarValor();
+      atual?.ajustarRepeticao?.(vezes);
+    };
+  }
 
   if (latlong) {
     latlong.hidden = !ehImagem || ehMaterial;
@@ -665,13 +686,19 @@ async function abrirMaterial(caminho, deteccao) {
       objeto.updateMatrixWorld(true);
       const caixa = new THREE.Box3().setFromObject(objeto, true);
       const raio = caixa.getBoundingSphere(new THREE.Sphere()).radius || 1;
-      const mat = material3d.construirMaterial(slots, texturas, raio);
+      const mat = material3d.construirMaterial(slots, texturas, raio, repeticaoTextura.ler());
       objeto.traverse((no) => {
         if (no.isMesh && no.material?.name === 'MATERIAL') no.material = mat;
       });
 
       contexto.definirObjeto(objeto);
-      contexto.aoLimpar(() => mat.dispose());
+      contexto.aoLimpar(() => material3d.descartarMaterial(mat));
+
+      // Slider de repetir a textura: muda o tiling das texturas e redesenha.
+      atual.ajustarRepeticao = (vezes) => {
+        material3d.definirRepeticao(mat, vezes);
+        contexto.redesenhar();
+      };
 
       const ambientePronto = await material3d
         .carregarAmbiente(contexto.renderizador, hdri)
@@ -1220,6 +1247,10 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
     },
     aoLimpar(acao) {
       limpezas.push(acao);
+    },
+    /** Redesenha com a câmera e o ambiente atuais (mudanças no material). */
+    redesenhar() {
+      aplicarCamera();
     },
   };
 
