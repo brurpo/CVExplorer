@@ -408,7 +408,7 @@ shaderball navegável os planos da câmera passam a acompanhar o modelo (`near` 
 superfícies coladas do GLB brigavam (o z-fighting que aparecia na prévia).
 
 **Deslocamento.** O papel `displacement`/`height` entra pelo vertex shader do three, com a
-escala proporcional ao raio da malha (5% do raio, centrado no zero) — o GLB tem raio ~10,5 em
+escala proporcional ao raio da malha (8% do raio, centrado no zero) — o GLB tem raio ~10,5 em
 unidades próprias, então um valor absoluto de 0,035 não mexia em nada visível. Se o mapa de
 deslocamento estiver empacotado noutro canal (o mesmo arquivo do ARM, por exemplo), o `x` do
 shader é trocado pelo canal certo, como nos demais mapas.

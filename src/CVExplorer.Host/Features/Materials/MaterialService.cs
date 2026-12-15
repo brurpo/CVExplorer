@@ -16,7 +16,7 @@ namespace CVExplorer.Host.Features.Materials;
 public sealed class MaterialService
 {
     /// <summary>Sobe quando o desenho muda, para invalidar as miniaturas antigas.</summary>
-    private const int VersaoPipeline = 2;
+    private const int VersaoPipeline = 3;
 
     /// <summary>Sobe quando a conversão de mapas para o navegador muda.</summary>
     private const int VersaoTextura = 1;

@@ -19,7 +19,7 @@ export const URL_SHADERBALL = new URL('../assets/shaderball.glb', import.meta.ur
  * tem raio ~10.5 em unidades próprias, então um valor absoluto de 0.035 não mexia em
  * nada que se visse.
  */
-const DESLOCAMENTO = 0.05;
+const DESLOCAMENTO = 0.08;
 
 /**
  * Câmera da miniatura: azimute e elevação em graus (0° = de frente para o shaderball).
