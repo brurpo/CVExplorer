@@ -8,6 +8,7 @@ import * as preview from './preview.js';
 import * as relatorio from './relatorio.js';
 import * as previaRapida from './previaRapida.js';
 import * as abas from './abas.js';
+import * as materiais from './materiais.js';
 import * as ui from './ui.js';
 import { state } from './state.js';
 
@@ -24,10 +25,10 @@ async function iniciar() {
   state.config = config;
 
   const visaoSalva = localStorage.getItem('cvexplorer:visao');
-  if (visaoSalva === 'lista' || visaoSalva === 'grade') state.visao = visaoSalva;
+  if (['lista', 'grade', 'combinado'].includes(visaoSalva)) state.visao = visaoSalva;
   state.grade = config.TamanhoGrade ?? 168;
 
-  document.getElementById('btn-visualizacao').classList.toggle('ativo', state.visao === 'lista');
+  explorer.aplicarIconeVisao();
   document.getElementById('status-versao').textContent = `v${info.versao}`;
 
   // Atualização baixada que não chegou a ser aplicada (o updater ficou bloqueado).
@@ -93,6 +94,7 @@ async function iniciar() {
     await dialogs.abrirConfiguracoes(state.config, state.info, async (novo) => {
       state.config = novo;
       state.grade = novo.TamanhoGrade ?? state.grade;
+      materiais.limpar();
       await lateral.carregarTudo();
       explorer.recarregar();
     });

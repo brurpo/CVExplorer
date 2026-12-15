@@ -138,7 +138,7 @@ No estilo do Explorer, sem lista de projetos:
   `{QUADRO}` é substituído pelos nomes informados (ex.: `CHAMADA 01`, `CHAMADA 02`).
 
 ### Explorador
-- Grade/lista com renderização virtualizada (pastas com milhares de itens continuam fluidas).
+- **Três visões** no botão da barra (o ícone é o da visão atual): **lista**, **miniaturas** e **combinada**. A combinada junta as texturas de cada material num único quadro com o shaderball. Todas virtualizadas (pastas com milhares de itens continuam fluidas).
 - **Barra de título própria**: a moldura do Windows sai de cena e entra uma faixa fina (30 px) com o
   logo, o nome do app e minimizar/maximizar/fechar. Arrasta pela faixa, duplo clique maximiza.
 - **Encaixe do Windows (Aero Snap)**: mesmo sem moldura nativa, a janela devolve `WS_THICKFRAME` nos
@@ -359,6 +359,50 @@ Cache em disco (`%LOCALAPPDATA%\CVExplorer\miniaturas`), chaveado por **caminho 
 sozinho em vez de servir miniatura velha. A versão é **global ou por formato**: mexer só no desenho
 dos splats sobe a revisão do `.ply` e deixa o resto do cache em paz (subir a versão global obrigaria
 a regerar toda a grade de modelos, que fica mostrando o ícone de 3D enquanto a fila roda).
+
+### Materiais (visão combinada)
+
+O botão de visualização da barra agora cicla **lista → miniaturas → combinada**, e o desenho do
+botão muda junto. Na visão **combinada**, as texturas de cada material da pasta viram **uma telha
+só**: um shaderball PBR (o `ui/assets/shaderball.glb`) com albedo, rugosidade, metal, normal,
+oclusão, emissão, opacidade e deslocamento aplicados, iluminado pelo HDRI das opções.
+
+**Quem é quem: o sufixo manda.** O nome do arquivo é lido de trás para frente: o sufixo conhecido
+mais ao fim define o papel (`albedo`, `roughness`, `normal`, `emission`, `ao`, `height`, `opacity`…)
+e o que sobra é a chave do material — `parede_albedo.png` e `parede_roughness.png` pertencem a
+`parede`. O parser ignora resolução e convenção no fim (`_4k`, `_nor_gl_4k`), quebra camelCase
+(`BrickWallBaseColor` → `brick_wall`), aceita os apelidos de cada estúdio (`basecolor`, `diff`,
+`colour`, `metalness`, `gloss`, `emmit`/`emission`, `disp`, `occ`…) e **arquivos com vários mapas
+em canais**: `_orm`/`_arm` = R ao, G roughness, B metallic; `_rma`/`_mra` na ordem deles; e nomes
+como `rock_ao_rough_metal` recebem R, G, B na ordem do nome.
+
+Quando dois arquivos disputam o mesmo slot, a prioridade decide: **albedo vence diffuse**,
+**roughness vence gloss** (gloss sozinho entra invertido), e o **canal alfa do albedo/diffuse vale
+como opacidade** (abaixo de uma máscara dedicada). Arquivos que não terminam em papel nenhum ficam
+como itens comuns da grade.
+
+**Cache na pasta do material.** A miniatura do shaderball é gravada ao lado das texturas como
+`<material>.cvmat.webp` + `<material>.cvmat.json` (ocultos); quando a pasta não tem escrita, cai
+para `%LOCALAPPDATA%\CVExplorer\miniaturas`. A chave inclui tamanho e data de **todas** as
+texturas do conjunto, o HDRI e a exposição: mudou qualquer um, a miniatura é refeita sozinha;
+voltar à pasta com tudo igual mostra a do cache na hora.
+
+**Rápido por construção.** O GLB e o HDRI são carregados uma vez por Web Worker; o HDRI vira um
+PMREM uma única vez (o "prebake": todos os níveis de rugosidade no cubemap) e os shaderballs
+seguintes só trocam texturas — medido ~18 ms por miniatura depois do primeiro desenho. EXR, TIFF,
+HDR, TX e PSD, que o Chromium não abre, são convertidos pelo host **sob demanda** (só quando a
+miniatura vai ser desenhada) para WebP em cache (`map-*.webp`), com leitura própria dos floats do
+`.tx` e sem tone map (são dados de mapa, não foto). A faixa de cores do GLB (material
+`COLOR_STRIP`) recebe o ColorChecker em faixas verticais — os UVs da malha já distribuem as 24
+cores.
+
+**Opções**: em **Configurações → Materiais** dá para escolher o **HDRI** (padrão `studio.exr`
+embutido) e a **exposição em EV** do shaderball; trocar qualquer uma refaz as miniaturas.
+
+**Espaço abre o shaderball navegável.** Pressionar espaço numa textura de material (ou duplo
+clique na telha combinada) abre a prévia 3D com o shaderball já montado, com a mesma órbita dos
+modelos (esquerdo orbita, meio desloca, direito/roda dá zoom) e o controle de exposição da barra
+partindo do valor configurado.
 
 ### Como as miniaturas são paralelas
 

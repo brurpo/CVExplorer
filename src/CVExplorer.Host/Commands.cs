@@ -333,6 +333,36 @@ public static class Commands
             };
         });
 
+        // ---------- materiais (shaderball) ----------
+
+        // Agrupa as texturas da pasta em materiais e resolve os canais pelo sufixo.
+        Add("mat.pasta", async (args, ct) =>
+            await host.Materiais.PrepararPastaAsync(Str(args, "pasta"), ct).ConfigureAwait(false), operacao: true);
+
+        // Dado um arquivo de textura, descobre o material a que ele pertence (previa com espaço).
+        Add("mat.detectar", async (args, ct) =>
+            await host.Materiais.DetectarAsync(Str(args, "caminho"), ct).ConfigureAwait(false));
+
+        // Converte sob demanda um mapa que o Chromium não le (EXR/TIF/TX) e devolve a URL.
+        Add("mat.textura", async (args, ct) =>
+            await host.Materiais.TexturaAsync(Str(args, "caminho"), ct).ConfigureAwait(false), operacao: true);
+
+        // A interface desenhou o shaderball: grava o WebP na pasta, junto das texturas.
+        Add("mat.salvar", async (args, ct) =>
+        {
+            var dados = Str(args, "dados");
+            const string prefixo = "data:image/webp;base64,";
+            if (!dados.StartsWith(prefixo, StringComparison.Ordinal))
+            {
+                return new { ok = false, erro = "formato invalido" };
+            }
+
+            var bytes = Convert.FromBase64String(dados[prefixo.Length..]);
+            return await host.Materiais
+                .SalvarAsync(Str(args, "pasta"), Str(args, "id"), Str(args, "chave"), bytes, ct)
+                .ConfigureAwait(false);
+        }, operacao: true);
+
         // Modelo 3D pronto para o visualizador: caminho direto ou GLB convertido pelo Blender.
         Add("modelo.arquivo", async (args, ct) =>
         {

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using CVExplorer.Host.Features.FileSystem;
+using CVExplorer.Host.Features.Materials;
 using CVExplorer.Host.Features.Media;
 using CVExplorer.Host.Features.Projects;
 using CVExplorer.Host.Features.Search;
@@ -64,6 +65,9 @@ public sealed class AppHost
     /// <summary>Texturas .tx convertidas para um formato que o visualizador lê como HDR.</summary>
     public HdriSource Hdri { get; }
 
+    /// <summary>Materiais da pasta (miniaturas combinadas do shaderball).</summary>
+    public MaterialService Materiais { get; }
+
     public MediaProbe Probe { get; }
 
     public TranscodeService Transcode { get; }
@@ -113,6 +117,7 @@ public sealed class AppHost
         Transcode = new TranscodeService(Ffmpeg);
         Previa = new PreviewStreamService(Ffmpeg);
         Player = new PlayerServer(Previa);
+        Materiais = new MaterialService(Settings, Player, Hdri, Ffmpeg);
         Conflicts = new ConflictBroker(info => EmitAsync("op.conflict", info));
         Files = new FileOperations(Conflicts.AskAsync, progress => EmitAsync("op.progress", progress));
         Paste = new PasteService(Probe, Transcode, Files, Settings);

@@ -56,6 +56,12 @@ public sealed class AppSettings
     /// <summary>Threads simultaneas na busca. Latencia de rede pede paralelismo moderado.</summary>
     public int ParalelismoBusca { get; set; } = 8;
 
+    /// <summary>HDRI do shaderball (miniatura combinada e previa). Vazio = studio.exr embutido.</summary>
+    public string? MatHdri { get; set; }
+
+    /// <summary>Exposicao em EV do shaderball dos materiais.</summary>
+    public double MatExposicao { get; set; }
+
     public bool VerificarAtualizacoes { get; set; } = true;
 
     public string CanalAtualizacao { get; set; } = "win";

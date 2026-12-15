@@ -9,6 +9,7 @@ import * as lateral from './projects.js';
 import * as projetoAtual from './projetoAtual.js';
 import { icone, temIconeProprio } from './icons.js';
 import * as icones from './icones.js';
+import * as materiais from './materiais.js';
 import { state, itensAtuais, selecionados, limparSelecao } from './state.js';
 
 const area = document.getElementById('area-itens');
@@ -907,13 +908,56 @@ function renderizar() {
   vazio.hidden = total > 0 || state.carregando;
   cabecalhoEl.hidden = state.visao !== 'lista' || total === 0;
 
-  if (state.visao === 'grade') {
-    renderizarGrade(itens);
-  } else {
+  if (state.visao === 'lista') {
     renderizarLista(itens);
+  } else if (state.visao === 'combinado') {
+    renderizarCombinado(itens);
+  } else {
+    renderizarGrade(itens);
   }
 
   atualizarStatus();
+}
+
+let assinaturaCombinada = null;
+
+function assinaturaDaLista(itens) {
+  let saida = '';
+  for (const item of itens) {
+    saida += `${item.Caminho ?? item.caminho}|${item.Tamanho ?? item.tamanho ?? 0}|`
+      + `${item.Modificado ?? item.modificado ?? ''};`;
+  }
+  return saida;
+}
+
+/**
+ * Visão combinada: cada conjunto de texturas do mesmo material vira uma telha só, com
+ * o shaderball desenhado a partir dos mapas. O agrupamento vem do host (sufixos).
+ */
+function renderizarCombinado(itens) {
+  if (state.busca.ativa || !state.caminho) {
+    renderizarGrade(itens);
+    return;
+  }
+
+  const assinatura = assinaturaDaLista(itens);
+  if (!materiais.pronto(state.caminho, assinatura)) {
+    // Enquanto o host agrupa, a grade normal segura a tela.
+    if (assinatura !== assinaturaCombinada) {
+      assinaturaCombinada = assinatura;
+      materiais.carregar(state.caminho, assinatura)
+        .then(() => {
+          if (state.visao === 'combinado') desenhar();
+        })
+        .catch((erro) => console.error('materiais', erro?.message ?? erro));
+    }
+
+    renderizarGrade(itens);
+    return;
+  }
+
+  assinaturaCombinada = assinatura;
+  renderizarGrade(materiais.combinar(itens, ordenar));
 }
 
 function renderizarGrade(itens) {
@@ -971,8 +1015,9 @@ function criarTelha(item, coluna, linha, largura, altura, alturaLinha) {
   const caminho = item.Caminho ?? item.caminho;
   const nome = item.Nome ?? item.nome;
   const ehPasta = item.Pasta ?? item.pasta;
-  const ext = fmt.extensao(nome);
-  const cat = ehPasta ? 'pasta' : fmt.categoria(ext);
+  const grupo = item.__material ?? null;
+  const ext = grupo ? '' : fmt.extensao(nome);
+  const cat = ehPasta ? 'pasta' : (grupo ? 'imagem' : fmt.categoria(ext));
 
   const telha = document.createElement('div');
   telha.className = `tile${state.selecao.has(caminho) ? ' selecionado' : ''}${state.cortados.has(caminho) ? ' cortado' : ''}`;
@@ -990,7 +1035,19 @@ function criarTelha(item, coluna, linha, largura, altura, alturaLinha) {
   const usarMiniatura = !ehPasta
     && !['audio', 'outro'].includes(cat)
     && (cat !== 'documento' || ext === 'pdf' || ext === 'ai');
-  const emCache = usarMiniatura ? thumbs.emCache(item) : null;
+
+  const mostrarMiniatura = (url) => {
+    const atual = thumb.querySelector('.tile-icone');
+    if (!telha.isConnected || !atual) return;
+
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = '';
+    // Troca só o ícone: replaceChildren apagaria o selo de formato.
+    thumb.replaceChild(img, atual);
+  };
+
+  const emCache = grupo ? grupo.cacheUrl : (usarMiniatura ? thumbs.emCache(item) : null);
 
   if (emCache) {
     const img = document.createElement('img');
@@ -1002,47 +1059,43 @@ function criarTelha(item, coluna, linha, largura, altura, alturaLinha) {
     const iconeEl = document.createElement('div');
     iconeEl.className = 'tile-icone';
     iconeEl.dataset.cat = cat;
-    iconeEl.innerHTML = icone(cat, ext);
+    iconeEl.innerHTML = icone(cat, ext || 'png');
     thumb.appendChild(iconeEl);
 
-    // Sem miniatura, quem aparece é o icone do Windows (256 px, o mesmo do Explorer) —
-    // menos nos tipos que já têm desenho próprio (compactado, PDF, videoclipe…).
-    if (!temIconeProprio(cat, ext)) aplicarIconeReal(item, iconeEl);
+    if (!grupo && !temIconeProprio(cat, ext)) {
+      // Sem miniatura, quem aparece é o icone do Windows (256 px, o mesmo do Explorer) —
+      // menos nos tipos que já têm desenho próprio (compactado, PDF, videoclipe…).
+      aplicarIconeReal(item, iconeEl);
+    }
 
     if (usarMiniatura) {
-      thumbs.solicitar(
-        item,
-        Math.round(largura * (window.devicePixelRatio || 1)),
-        (url) => {
-          const atual = thumb.querySelector('.tile-icone');
-          if (!telha.isConnected || !atual) return;
+      const tamanho = Math.round(largura * (window.devicePixelRatio || 1));
+      const semMiniatura = () => {
+        const atual = thumb.querySelector('.tile-icone');
+        if (atual && !grupo && !temIconeProprio(cat, ext)) aplicarIconeReal(item, atual);
+      };
 
-          const img = document.createElement('img');
-          img.src = url;
-          img.alt = '';
-          // Troca só o ícone: replaceChildren apagaria o selo de formato.
-          thumb.replaceChild(img, atual);
-        },
-        // Sem miniatura para este arquivo: o icone real fica no lugar do desenho.
-        () => {
-          const atual = thumb.querySelector('.tile-icone');
-          if (atual && !temIconeProprio(cat, ext)) aplicarIconeReal(item, atual);
-        },
-      );
+      if (grupo) {
+        materiais.solicitar(grupo, tamanho, mostrarMiniatura, semMiniatura);
+      } else {
+        thumbs.solicitar(item, tamanho, mostrarMiniatura, semMiniatura);
+      }
     }
   }
 
   if (!ehPasta) {
     const badge = document.createElement('span');
     badge.className = 'tile-badge';
-    badge.textContent = ext || '•';
+    badge.textContent = grupo ? t('tile.material') : (ext || '•');
     thumb.appendChild(badge);
   }
 
   const rotulo = document.createElement('div');
   rotulo.className = 'tile-nome';
   rotulo.textContent = nome;
-  rotulo.title = nome;
+  rotulo.title = grupo
+    ? `${nome} — ${grupo.slots.map((s) => s.papel).join(', ')}`
+    : nome;
 
   telha.append(thumb, rotulo);
   return telha;
@@ -1125,7 +1178,7 @@ function iniciarSliderGrade() {
 
     state.grade = valor;
     // Só a grade usa o tamanho: em lista o slider não muda nada, mas o valor fica guardado.
-    if (state.visao === 'grade') desenhar();
+    if (state.visao !== 'lista') desenhar();
 
     if (salvarGradeAgendado) clearTimeout(salvarGradeAgendado);
     salvarGradeAgendado = setTimeout(() => {
@@ -1503,6 +1556,16 @@ function iniciarLacoSelecao() {
   });
 }
 
+/**
+ * Caminhos que uma telha representa. Na visão combinada a telha do material vale por
+ * todas as texturas do conjunto: selecionar, copiar ou apagar age sobre elas.
+ */
+function caminhosDaTelha(caminho) {
+  if (state.visao !== 'combinado') return [caminho];
+  const grupo = materiais.grupoDoCaminho(caminho);
+  return grupo ? [...grupo.arquivos] : [caminho];
+}
+
 function aoClicar(evento) {
   if (lacoAtivo) return;
 
@@ -1528,25 +1591,31 @@ function aoClicar(evento) {
   const caminho = alvo.dataset.caminho;
   const itens = itensAtuais();
   const indice = itens.findIndex((i) => (i.Caminho ?? i.caminho) === caminho);
+  const caminhos = caminhosDaTelha(caminho);
+  const ehMaterial = caminhos.length > 1 || (state.visao === 'combinado' && Boolean(materiais.grupoDoCaminho(caminho)));
 
   // Só vira renomeação quando o item já estava selecionado sozinho: o primeiro
   // clique apenas seleciona, como no Explorer/Finder.
   const jaSelecionadoSozinho = state.selecao.size === 1 && state.selecao.has(caminho);
 
   if (evento.ctrlKey || evento.metaKey) {
-    if (state.selecao.has(caminho)) state.selecao.delete(caminho);
-    else state.selecao.add(caminho);
+    if (state.selecao.has(caminho)) {
+      for (const c of caminhos) state.selecao.delete(c);
+    } else {
+      for (const c of caminhos) state.selecao.add(c);
+    }
     state.ancora = indice;
   } else if (evento.shiftKey && state.ancora !== null) {
     const inicio = Math.min(state.ancora, indice);
     const fim = Math.max(state.ancora, indice);
     for (let i = inicio; i <= fim; i++) {
       const item = itens[i];
-      if (item) state.selecao.add(item.Caminho ?? item.caminho);
+      if (!item) continue;
+      for (const c of caminhosDaTelha(item.Caminho ?? item.caminho)) state.selecao.add(c);
     }
   } else {
     state.selecao.clear();
-    state.selecao.add(caminho);
+    for (const c of caminhos) state.selecao.add(c);
     state.ancora = indice;
   }
 
@@ -1556,7 +1625,7 @@ function aoClicar(evento) {
 
   const cliqueSimples = !evento.ctrlKey && !evento.metaKey && !evento.shiftKey;
   const noNome = Boolean(evento.target.closest('.tile-nome, .row-nome'));
-  if (cliqueSimples && noNome && jaSelecionadoSozinho) {
+  if (cliqueSimples && noNome && jaSelecionadoSozinho && !ehMaterial) {
     agendarRenomearAtrasado(caminho, evento);
   } else {
     cancelarRenomearAtrasado();
@@ -1587,6 +1656,15 @@ function aoDuploClique(evento) {
 
 function abrir(item) {
   const caminho = item.Caminho ?? item.caminho;
+
+  // Telha de material: abre o shaderball navegável em vez do arquivo cru.
+  if (state.visao === 'combinado') {
+    const grupo = materiais.grupoDoCaminho(caminho);
+    if (grupo) {
+      call('app.previaRapida', { caminho: grupo.principal }).catch(() => {});
+      return;
+    }
+  }
 
   // Arquivo compactado abre como pasta (o host lê o índice e lista as entradas).
   if (!(item.Pasta ?? item.pasta) && fmt.ehCompactado(item.Nome ?? item.nome ?? caminho)) {
@@ -2166,12 +2244,31 @@ function sairDaBusca({ silencioso = false } = {}) {
 
 // ---------- visualização ----------
 
-function alternarVisao() {
-  state.visao = state.visao === 'grade' ? 'lista' : 'grade';
-  localStorage.setItem('cvexplorer:visao', state.visao);
-  document.getElementById('btn-visualizacao').classList.toggle('ativo', state.visao === 'lista');
+const VISOES = ['grade', 'combinado', 'lista'];
 
-  if (state.visao === 'grade') {
+const ICONES_VISAO = {
+  lista: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>',
+  grade: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  combinado: '<svg viewBox="0 0 24 24"><circle cx="6.8" cy="6.8" r="3.6"/><rect x="14" y="3.2" width="7" height="7" rx="1.5"/><rect x="3.2" y="14" width="7" height="7" rx="1.5"/><circle cx="17.4" cy="17.4" r="3.6"/></svg>',
+};
+
+/** O ícone do botão é o da visão atual (lista, miniaturas ou combinada). */
+export function aplicarIconeVisao() {
+  const botao = document.getElementById('btn-visualizacao');
+  if (!botao) return;
+
+  botao.innerHTML = ICONES_VISAO[state.visao] ?? ICONES_VISAO.grade;
+  botao.classList.toggle('ativo', state.visao === 'lista');
+  botao.title = t(`acoes.visualizacao.${state.visao}`);
+}
+
+function alternarVisao() {
+  const proxima = VISOES[(VISOES.indexOf(state.visao) + 1) % VISOES.length];
+  state.visao = proxima;
+  localStorage.setItem('cvexplorer:visao', proxima);
+  aplicarIconeVisao();
+
+  if (proxima !== 'lista') {
     cabecalhoEl.hidden = true;
   }
 
@@ -2273,7 +2370,7 @@ function moverSelecao(evento) {
     : -1;
 
   let incremento = 1;
-  if (state.visao === 'grade') {
+  if (state.visao !== 'lista') {
     const largura = Math.max(96, state.grade);
     const colunas = Math.max(1, Math.floor((area.clientWidth - PAD * 2 - 8 + GAP) / (largura + GAP)));
     if (evento.key === 'ArrowUp') incremento = -colunas;
@@ -2439,7 +2536,7 @@ function rolarAteIndice(indice, itens, caminho) {
   let topo = 0;
   let altura = 0;
 
-  if (state.visao === 'grade') {
+  if (state.visao !== 'lista') {
     const disponivel = Math.max(120, area.clientWidth - PAD * 2);
     const larguraMinima = Math.max(96, state.grade);
     const colunas = Math.max(1, Math.floor((disponivel + GAP) / (larguraMinima + GAP)));

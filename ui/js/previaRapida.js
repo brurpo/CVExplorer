@@ -13,6 +13,8 @@ import * as ambiente from './ambiente.js';
 import * as controlesVideo from './controlesVideo.js';
 import * as saidaAudio from './saidaAudio.js';
 import * as previaPdf from './previaPdf.js';
+import * as material3d from './material3d.js';
+import { CORES_CARTAO } from './coresCartao.js';
 
 // ACES trabalha em luz linear e o renderer converte para sRGB na saída. O three r169
 // já liga a gestão de cor; deixar explícito evita que uma configuração global mude
@@ -195,14 +197,6 @@ const SHADER_CARTAO = `
     gl_FragColor = vec4(linearToSrgb(acesFilmic(cor)), 1.0);
   }
 `;
-
-// 24 quadros do ColorChecker clássico, em sRGB, na ordem do cartão (linha a linha).
-const CORES_CARTAO = [
-  [115, 82, 68], [194, 150, 130], [98, 122, 157], [87, 108, 67], [133, 128, 177], [103, 189, 170],
-  [214, 126, 44], [80, 91, 166], [193, 90, 99], [94, 60, 108], [157, 188, 64], [224, 163, 46],
-  [56, 61, 150], [70, 148, 73], [175, 54, 60], [231, 199, 31], [187, 86, 149], [8, 133, 161],
-  [243, 243, 242], [200, 200, 200], [160, 160, 160], [122, 122, 121], [85, 85, 85], [52, 52, 52],
-];
 
 // Layout do cartão em pixels de textura (6 × 4 quadros com moldura).
 const CARTAO = { colunas: 6, linhas: 4, celula: 64, vao: 6, margem: 26 };
@@ -469,9 +463,10 @@ function prepararBarra() {
   const dica = document.querySelector('.previa-rapida-dica');
 
   const eh3d = atual.categoria === 'modelo3d';
+  const ehMaterial = atual.modo === 'material';
   const ehImagem = atual.categoria !== 'modelo3d' && atual.categoria !== 'video';
-  // Exposição só existe onde há renderer: modelos, splats e o ambiente lat-long.
-  const podeExpor = eh3d || atual.modo === 'ambiente';
+  // Exposição só existe onde há renderer: modelos, splats, o ambiente lat-long e o material.
+  const podeExpor = eh3d || atual.modo === 'ambiente' || ehMaterial;
 
   /** Reflete o fator salvo no slider (EV), no texto e no botão de reset. */
   const atualizarExposicaoUi = () => {
@@ -509,7 +504,7 @@ function prepararBarra() {
 
   if (dica) {
     dica.dataset.original ??= dica.textContent;
-    if (eh3d) {
+    if (eh3d || ehMaterial) {
       dica.textContent = dica.dataset.original;
       dica.style.display = '';
     } else if (atual.ext === 'pdf') {
@@ -523,7 +518,7 @@ function prepararBarra() {
   acoes.hidden = !eh3d && !ehImagem;
 
   if (latlong) {
-    latlong.hidden = !ehImagem;
+    latlong.hidden = !ehImagem || ehMaterial;
     const emAmbiente = atual.modo === 'ambiente';
     latlong.classList.toggle('ativo', emAmbiente);
     latlong.textContent = emAmbiente ? t('previa.imagemNormal') : t('previa.latlong');
@@ -581,8 +576,19 @@ function prepararBarra() {
 
 // ---- imagem (plana e como ambiente lat-long) -----------------------------
 
-async function abrirImagem(caminho) {
+async function abrirImagem(caminho, ignorarMaterial = false) {
   const ext = fmt.extensao(caminho);
+
+  // Textura que faz parte de um material (albedo, roughness...): a prévia vira o
+  // shaderball com todos os mapas do conjunto, navegável com o mouse.
+  if (!ignorarMaterial) {
+    const deteccao = await call('mat.detectar', { caminho }).catch(() => null);
+    if (deteccao?.material) {
+      await abrirMaterial(caminho, deteccao);
+      return null;
+    }
+  }
+
   const resposta = await call('fs.preview', { caminho, max: 3200 });
 
   const img = document.createElement('img');
@@ -594,6 +600,49 @@ async function abrirImagem(caminho) {
   atual = { caminho, ext, categoria: fmt.categoria(ext), modo: 'imagem' };
   prepararBarra();
   return resposta;
+}
+
+/**
+ * Prévia de material (barra de espaço numa textura): o shaderball do app com os slots
+ * resolvidos pelo host, o HDRI das opções pré-cozido em níveis de rugosidade e a
+ * mesma órbita dos modelos 3D.
+ */
+async function abrirMaterial(caminho, deteccao) {
+  const { material, hdri, exposicao } = deteccao;
+  const ext = fmt.extensao(caminho);
+
+  atual = { caminho, ext, categoria: 'imagem', modo: 'material', material };
+
+  if (typeof exposicao === 'number' && Number.isFinite(exposicao)) {
+    preferencias.exposicao = fatorDeEv(limitarEv(exposicao));
+  }
+
+  iniciarCena({
+    semModelo: true,
+    semReferencias: true,
+    semLuzes: true,
+    aoPreparar: async (contexto) => {
+      const base = await material3d.carregarShaderball();
+      const objeto = base.raiz.clone(true);
+      material3d.aplicarFaixaDeCores(objeto);
+
+      const texturas = await material3d.carregarTexturas(material.slots);
+      const mat = material3d.construirMaterial(material.slots, texturas);
+      objeto.traverse((no) => {
+        if (no.isMesh && no.material?.name === 'MATERIAL') no.material = mat;
+      });
+
+      contexto.definirObjeto(objeto);
+      contexto.aoLimpar(() => mat.dispose());
+
+      const ambientePronto = await material3d
+        .carregarAmbiente(contexto.renderizador, hdri)
+        .catch(() => null);
+      if (ambientePronto) contexto.definirAmbiente(ambientePronto);
+    },
+  });
+
+  prepararBarra();
 }
 
 async function abrirAmbiente(caminho) {
@@ -792,7 +841,7 @@ async function abrirModelo(caminho, ext) {
  * Cena única de modelos, splats e panorama: renderer com tone mapping, luz de estúdio,
  * órbita com os três botões e ambiente que pode ser trocado sem recarregar o modelo.
  */
-function iniciarCena({ aoPreparar, semModelo = false }) {
+function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, semLuzes = false }) {
   const corpo = document.getElementById('previa-rapida-corpo');
   const canvas = document.createElement('canvas');
   canvas.className = 'previa-rapida-canvas';
@@ -819,7 +868,10 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
   principal.position.set(3, 5, 4);
   const preenchimento = new THREE.DirectionalLight(0x9fc4e8, 0.5);
   preenchimento.position.set(-4, -2, -3);
-  cena.add(ambienteLuz, principal, preenchimento);
+  if (!semLuzes) {
+    // Material vive só do HDRI: luz extra achataria o reflexo que ele está mostrando.
+    cena.add(ambienteLuz, principal, preenchimento);
+  }
 
   const camera = new THREE.PerspectiveCamera(40, largura / altura, 0.0001, 10000);
 
@@ -965,6 +1017,8 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
 
     // Overlay das esferas: acompanha a câmera e preserva a cor já desenhada,
     // limpando só a profundidade.
+    if (semReferencias) return;
+
     cameraBolas.position.copy(camera.position);
     cameraBolas.quaternion.copy(camera.quaternion);
     cameraBolas.updateMatrixWorld();
@@ -1129,6 +1183,11 @@ function iniciarCena({ aoPreparar, semModelo = false }) {
   };
 
   atual.aplicarAmbiente = () => {
+    if (atual.modo === 'material') {
+      // O ambiente do material é o HDRI das opções; não segue os presets dos modelos.
+      return;
+    }
+
     if (panorama || semModelo) {
       // Panorama já traz a própria luz na textura.
       if (texturaPanorama) {

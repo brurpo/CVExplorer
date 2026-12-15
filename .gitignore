@@ -20,3 +20,7 @@ Thumbs.db
 desktop.ini
 .DS_Store
 .tmp-*
+
+# Arquivo de origem do shaderball (o app usa a cópia em ui/assets)
+/SHADERBALL.glb
+/shaderball.mb

@@ -1478,10 +1478,55 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
   abrirDados.textContent = t('config.abrirDados');
   abrirDados.addEventListener('click', () => call('app.abrirPastaDados').catch(() => {}));
 
+  // ---- materiais (shaderball da visão combinada) ----
+  const matHdri = ui.input({ valor: config.MatHdri ?? '', placeholder: t('config.matHdriPadrao') });
+  matHdri.readOnly = true;
+  matHdri.style.flex = '1';
+
+  const escolherHdri = document.createElement('button');
+  escolherHdri.className = 'btn';
+  escolherHdri.textContent = t('config.matEscolherHdri');
+  escolherHdri.addEventListener('click', async () => {
+    const escolha = await call('fs.pickFile', {
+      titulo: t('config.matEscolherHdri'),
+      filtro: 'HDRI (*.hdr;*.exr;*.tx)|*.hdr;*.exr;*.tx|Todos os arquivos (*.*)|*.*',
+    });
+    if (escolha?.caminho) matHdri.value = escolha.caminho;
+  });
+
+  const limparHdri = document.createElement('button');
+  limparHdri.className = 'btn';
+  limparHdri.textContent = t('config.matHdriPadraoBotao');
+  limparHdri.addEventListener('click', () => {
+    matHdri.value = '';
+  });
+
+  const linhaHdri = document.createElement('div');
+  linhaHdri.style.display = 'flex';
+  linhaHdri.style.gap = '8px';
+  linhaHdri.append(matHdri, escolherHdri, limparHdri);
+
+  const matExposicao = numero(config.MatExposicao ?? 0, -12, 12, 0.5);
+
+  const blocoMateriais = document.createElement('div');
+  blocoMateriais.className = 'campo';
+  const rotuloMateriais = document.createElement('label');
+  rotuloMateriais.textContent = t('config.materiais');
+  const dicaMateriais = document.createElement('span');
+  dicaMateriais.className = 'dica';
+  dicaMateriais.textContent = t('config.materiaisDica');
+  blocoMateriais.append(
+    rotuloMateriais,
+    dicaMateriais,
+    ui.campo(t('config.matHdri'), linhaHdri),
+    ui.campo(t('config.matExposicao'), matExposicao),
+  );
+
   corpo.append(
     blocoRaizes,
     blocoInteracao,
     blocoEstrutura,
+    blocoMateriais,
     ui.campo(t('config.ffmpeg'), ffmpeg, t('config.ffmpegDica')),
     estadoFfmpeg,
     linhaDupla1,
@@ -1528,6 +1573,10 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
             RenomearAtrasoMs: inteiro(renomearAtraso.value, 900, 300, 5000),
             DuploCliqueMs: inteiro(duploClique.value, 500, 200, 1500),
             DuploCliqueDistancia: inteiro(duploCliqueDistancia.value, 8, 2, 48),
+            MatHdri: matHdri.value.trim() || null,
+            MatExposicao: Number.isFinite(Number(matExposicao.value))
+              ? Math.max(-12, Math.min(12, Number(matExposicao.value)))
+              : 0,
           };
 
           // A estrutura só é revalidada/gravada quando foi editada: um modelo

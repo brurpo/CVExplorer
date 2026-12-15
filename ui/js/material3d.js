@@ -1,0 +1,415 @@
+import * as THREE from '../vendor/three/build/three.module.min.js';
+import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { CORES_CARTAO } from './coresCartao.js';
+
+/**
+ * Shaderball PBR dos materiais. Usado pela miniatura combinada (Web Worker) e pela
+ * prévia que abre com espaço (thread da interface): o mesmo GLB, o mesmo HDRI e o
+ * mesmo material construído a partir dos slots resolvidos pelo host.
+ *
+ * O HDRI passa por um PMREM uma única vez por arquivo — é o "prebake": todos os
+ * níveis de rugosidade saem prontos num único cubemap com mips, então desenhar cada
+ * shaderball é só trocar texturas e renderizar um quadro.
+ */
+
+export const URL_SHADERBALL = new URL('../assets/shaderball.glb', import.meta.url).href;
+
+/** Escala do deslocamento em relação ao raio do shaderball (já normalizado em 1). */
+const DESLOCAMENTO = 0.035;
+
+let shaderball = null;
+let rendererMini = null;
+const ambientes = new WeakMap();
+const texturas = new Map();
+const MAX_TEXTURAS = 64;
+
+// ---- shaderball ------------------------------------------------------------
+
+/** Carrega o GLB uma vez e separa as malhas: a principal (MATERIAL) e a faixa de cores. */
+export async function carregarShaderball(url = URL_SHADERBALL) {
+  if (shaderball && shaderball.url === url) {
+    return shaderball;
+  }
+
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const raiz = gltf.scene;
+  const principais = [];
+  const faixas = [];
+
+  raiz.traverse((no) => {
+    if (!no.isMesh) return;
+    const materiais = Array.isArray(no.material) ? no.material : [no.material];
+    if (materiais.some((m) => m?.name === 'MATERIAL')) principais.push(no);
+    if (materiais.some((m) => m?.name === 'COLOR_STRIP')) faixas.push(no);
+    no.geometry?.computeBoundingBox?.();
+  });
+
+  shaderball = { url, raiz, principais, faixas };
+  return shaderball;
+}
+
+/**
+ * ColorChecker em faixas verticais: 24 colunas, uma por quadro. Os UVs da faixa do
+ * GLB percorrem U em 24 trechos (e V numa linha só), então a ordem 6 × 4 do cartão
+ * clássico é o que aparece ao longo da fita.
+ */
+function texturaFaixaCores() {
+  const colunas = CORES_CARTAO.length;
+  const largura = colunas * 8;
+  const altura = 8;
+  const dados = new Uint8Array(largura * altura * 4);
+
+  for (let y = 0; y < altura; y++) {
+    for (let x = 0; x < largura; x++) {
+      const [r, g, b] = CORES_CARTAO[Math.floor(x / 8)];
+      const i = ((y * largura) + x) * 4;
+      dados[i] = r;
+      dados[i + 1] = g;
+      dados[i + 2] = b;
+      dados[i + 3] = 255;
+    }
+  }
+
+  const textura = new THREE.DataTexture(dados, largura, altura, THREE.RGBAFormat);
+  textura.colorSpace = THREE.SRGBColorSpace;
+  textura.magFilter = THREE.LinearFilter;
+  textura.minFilter = THREE.LinearFilter;
+  textura.wrapS = THREE.ClampToEdgeWrapping;
+  textura.wrapT = THREE.ClampToEdgeWrapping;
+  textura.needsUpdate = true;
+  return textura;
+}
+
+let texturaCores = null;
+
+/** Ajusta a faixa de cores do GLB para o ColorChecker (o material vem sem textura). */
+export function aplicarFaixaDeCores(objeto) {
+  texturaCores ??= texturaFaixaCores();
+
+  objeto.traverse((no) => {
+    if (!no.isMesh) return;
+
+    const materiais = Array.isArray(no.material) ? no.material : [no.material];
+    if (!materiais.some((m) => m?.name === 'COLOR_STRIP')) return;
+
+    const trocar = (material) => {
+      const novo = material.clone();
+      novo.map = texturaCores;
+      novo.color?.setRGB(1, 1, 1);
+      novo.needsUpdate = true;
+      return novo;
+    };
+
+    no.material = Array.isArray(no.material) ? no.material.map(trocar) : trocar(no.material);
+  });
+}
+
+// ---- texturas dos slots ----------------------------------------------------
+
+async function carregarTextura(url) {
+  const emCache = texturas.get(url);
+  if (emCache) {
+    // Mantém a entrada no fim da fila (LRU simples pelo Map).
+    texturas.delete(url);
+    texturas.set(url, emCache);
+    return emCache;
+  }
+
+  const resposta = await fetch(url);
+  if (!resposta.ok) throw new Error(`textura nao carregou: ${resposta.status}`);
+  const blob = await resposta.blob();
+  const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
+
+  const textura = new THREE.Texture(bitmap);
+  // O shaderball vem do glTF (V para baixo): a imagem entra como está, sem inverter.
+  textura.flipY = false;
+  textura.colorSpace = THREE.NoColorSpace;
+  textura.wrapS = THREE.RepeatWrapping;
+  textura.wrapT = THREE.RepeatWrapping;
+  textura.needsUpdate = true;
+
+  texturas.set(url, textura);
+  if (texturas.size > MAX_TEXTURAS) {
+    const [primeira, velha] = texturas.entries().next().value;
+    texturas.delete(primeira);
+    velha.dispose();
+  }
+
+  return textura;
+}
+
+const SRGB = ['albedo', 'emissive'];
+
+/** Carrega (com cache por URL) as texturas de todos os slots do material. */
+export async function carregarTexturas(slots) {
+  const mapa = new Map();
+  for (const slot of slots ?? []) {
+    if (mapa.has(slot.url)) continue;
+    mapa.set(slot.url, await carregarTextura(slot.url));
+  }
+
+  return mapa;
+}
+
+/**
+ * Constrói o MeshPhysicalMaterial a partir dos slots: mapa por papel, troca de canal
+ * (ORM/RMA) e inversão (gloss) pelo `onBeforeCompile`.
+ */
+export function construirMaterial(slots, mapaTexturas) {
+  const material = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.55,
+    metalness: 0,
+    envMapIntensity: 1,
+  });
+
+  const porPapel = new Map();
+  for (const slot of slots ?? []) {
+    if (!porPapel.has(slot.papel)) porPapel.set(slot.papel, slot);
+  }
+
+  const trocas = [];
+  const pedir = (slot, srgb) => {
+    const textura = mapaTexturas.get(slot.url);
+    if (!textura) return null;
+    if (srgb) textura.colorSpace = THREE.SRGBColorSpace;
+    return textura;
+  };
+
+  const albedo = porPapel.get('albedo');
+  if (albedo) {
+    material.map = pedir(albedo, true);
+    material.roughness = 0.55;
+  }
+
+  const normal = porPapel.get('normal');
+  if (normal) {
+    material.normalMap = pedir(normal, false);
+    material.normalScale = new THREE.Vector2(1, 1);
+  }
+
+  const rough = porPapel.get('roughness');
+  if (rough) {
+    material.roughnessMap = pedir(rough, false);
+    material.roughness = 1;
+    const canal = rough.canal && rough.canal !== 'l' ? rough.canal : 'g';
+    const amostra = rough.inverter ? `(1.0 - texelRoughness.${canal})` : `texelRoughness.${canal}`;
+    trocas.push(['roughnessFactor *= texelRoughness.g;', `roughnessFactor *= ${amostra};`]);
+  }
+
+  const metal = porPapel.get('metallic');
+  if (metal) {
+    material.metalnessMap = pedir(metal, false);
+    material.metalness = 1;
+    const canal = metal.canal && metal.canal !== 'l' ? metal.canal : 'b';
+    trocas.push(['metalnessFactor *= texelMetalness.b;', `metalnessFactor *= texelMetalness.${canal};`]);
+  }
+
+  const ao = porPapel.get('ao');
+  if (ao) {
+    material.aoMap = pedir(ao, false);
+    material.aoMapIntensity = 1;
+    const canal = ao.canal && ao.canal !== 'l' ? ao.canal : 'r';
+    trocas.push(['texture2D( aoMap, vAoMapUv ).r', `texture2D( aoMap, vAoMapUv ).${canal}`]);
+  }
+
+  const emissive = porPapel.get('emissive');
+  if (emissive) {
+    material.emissiveMap = pedir(emissive, true);
+    material.emissive = new THREE.Color(0xffffff);
+    material.emissiveIntensity = 1;
+  }
+
+  const opacity = porPapel.get('opacity');
+  if (opacity) {
+    material.transparent = true;
+    const textura = pedir(opacity, false);
+    if (opacity.canal === 'a' && opacity.url === albedo?.url) {
+      // O alfa já vem do próprio albedo; três multiplica pelo canal A do `map`.
+    } else if (textura) {
+      material.alphaMap = textura;
+      const canal = opacity.canal && opacity.canal !== 'l' ? opacity.canal : 'g';
+      trocas.push(['texture2D( alphaMap, vAlphaMapUv ).g', `texture2D( alphaMap, vAlphaMapUv ).${canal}`]);
+    }
+  }
+
+  const displacement = porPapel.get('displacement');
+  if (displacement) {
+    material.displacementMap = pedir(displacement, false);
+    material.displacementScale = DESLOCAMENTO;
+    material.displacementBias = -DESLOCAMENTO * 0.5;
+  }
+
+  if (trocas.length > 0) {
+    const antes = material.onBeforeCompile?.bind(material);
+    material.onBeforeCompile = (shader, renderer) => {
+      antes?.(shader, renderer);
+      for (const [de, para] of trocas) {
+        shader.fragmentShader = shader.fragmentShader.split(de).join(para);
+      }
+    };
+    material.customProgramCacheKey = () => trocas.map((t) => t[1]).join('|');
+  }
+
+  return material;
+}
+
+// ---- ambiente (HDRI pre-baked em níveis de rugosidade) ---------------------
+
+async function carregarEquirect(url, extensao) {
+  const resposta = await fetch(url);
+  if (!resposta.ok) throw new Error(`HDRI nao carregou: ${resposta.status}`);
+  const buffer = await resposta.arrayBuffer();
+
+  let textura;
+  if (extensao === 'exr') {
+    const { EXRLoader } = await import('../vendor/three/examples/jsm/loaders/EXRLoader.js');
+    textura = texturaDeDados(new EXRLoader().parse(buffer));
+  } else if (extensao === 'hdr') {
+    const { RGBELoader } = await import('../vendor/three/examples/jsm/loaders/RGBELoader.js');
+    textura = texturaDeDados(new RGBELoader().parse(buffer));
+  } else {
+    const bitmap = await createImageBitmap(new Blob([buffer]));
+    textura = new THREE.Texture(bitmap);
+    textura.colorSpace = THREE.SRGBColorSpace;
+    textura.needsUpdate = true;
+  }
+
+  textura.mapping = THREE.EquirectangularReflectionMapping;
+  return textura;
+}
+
+/**
+ * Os loaders de HDR (EXR/RGBE) devolvem os dados crus do arquivo, não uma Texture —
+ * quem monta o DataTexture é o DataTextureLoader. Aqui lemos o arquivo direto, então
+ * a montagem é nossa.
+ */
+function texturaDeDados(dados) {
+  const textura = new THREE.DataTexture(
+    dados.data,
+    dados.width,
+    dados.height,
+    dados.format ?? THREE.RGBAFormat,
+    dados.type ?? THREE.HalfFloatType,
+  );
+  textura.colorSpace = dados.colorSpace ?? THREE.LinearSRGBColorSpace;
+  textura.mapping = THREE.EquirectangularReflectionMapping;
+  textura.minFilter = THREE.LinearFilter;
+  textura.magFilter = THREE.LinearFilter;
+  textura.generateMipmaps = false;
+  textura.needsUpdate = true;
+  return textura;
+}
+
+/**
+ * PMREM do HDRI: guarda o render target (com a cadeia de rugosidades) por renderer e
+ * por URL. Trocar de material não regenera o ambiente; trocar o HDRI nas opções sim.
+ */
+export async function carregarAmbiente(renderer, hdri) {
+  if (!hdri?.url) return null;
+
+  let porRenderer = ambientes.get(renderer);
+  if (!porRenderer) {
+    porRenderer = new Map();
+    ambientes.set(renderer, porRenderer);
+  }
+
+  const emCache = porRenderer.get(hdri.url);
+  if (emCache) return emCache;
+
+  const equirect = await carregarEquirect(hdri.url, hdri.extensao);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const alvo = pmrem.fromEquirectangular(equirect);
+  pmrem.dispose();
+  equirect.dispose?.();
+
+  const pronto = { textura: alvo.texture, alvo };
+  porRenderer.set(hdri.url, pronto);
+  return pronto;
+}
+
+// ---- cena de miniatura (worker/thread) -------------------------------------
+
+function renderizadorMiniatura(criarCanvas, lado) {
+  if (!rendererMini) {
+    const canvas = criarCanvas(lado);
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(1);
+    renderer.setSize(lado, lado, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.setClearColor(0x14151a, 1);
+    rendererMini = { renderer, lado };
+    return renderer;
+  }
+
+  if (rendererMini.lado !== lado) {
+    rendererMini.renderer.setSize(lado, lado, false);
+    rendererMini.lado = lado;
+  }
+
+  return rendererMini.renderer;
+}
+
+function paraBlob(canvas) {
+  if (typeof canvas.convertToBlob === 'function') {
+    return canvas.convertToBlob({ type: 'image/webp', quality: 0.9 });
+  }
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('falha ao gerar imagem'))),
+      'image/webp',
+      0.9,
+    );
+  });
+}
+
+/**
+ * Desenha o shaderball com o material e devolve um Blob WebP.
+ * @param {{slots: Array<{papel:string,url:string,canal?:string,inverter?:boolean}>,
+ *          hdri?: {url:string,extensao:string}, exposicao?: number, lado?: number}} pedido
+ * @param {(lado:number)=>any} criarCanvas OffscreenCanvas (worker) ou canvas do DOM.
+ */
+export async function renderizarMiniatura(pedido, criarCanvas) {
+  const lado = Math.max(96, Math.min(512, Math.round(pedido.lado ?? 256)));
+  const renderer = renderizadorMiniatura(criarCanvas, lado);
+  const modelo = await carregarShaderball(pedido.shaderballUrl);
+  const cena = new THREE.Scene();
+  cena.background = new THREE.Color(0x14151a);
+
+  const objeto = modelo.raiz.clone(true);
+  aplicarFaixaDeCores(objeto);
+
+  const mapaTexturas = await carregarTexturas(pedido.slots);
+  const material = construirMaterial(pedido.slots, mapaTexturas);
+  objeto.traverse((no) => {
+    if (no.isMesh && no.material?.name === 'MATERIAL') no.material = material;
+  });
+
+  cena.add(objeto);
+
+  const ambiente = await carregarAmbiente(renderer, pedido.hdri).catch(() => null);
+  if (ambiente) cena.environment = ambiente.textura;
+
+  renderer.toneMappingExposure = 2 ** (pedido.exposicao ?? 0);
+
+  // Normaliza o shaderball (centro na origem, raio 1) e enquadra na diagonal.
+  objeto.updateMatrixWorld(true);
+  const caixa = new THREE.Box3().setFromObject(objeto, true);
+  const centro = caixa.getCenter(new THREE.Vector3());
+  const esfera = caixa.getBoundingSphere(new THREE.Sphere());
+  objeto.position.sub(centro);
+
+  const camera = new THREE.PerspectiveCamera(32, 1, esfera.radius * 0.05, esfera.radius * 10);
+  const distancia = (esfera.radius / Math.sin((32 * Math.PI) / 360)) * 0.92;
+  camera.position.set(distancia * 0.42, distancia * 0.28, distancia * 0.86);
+  camera.lookAt(0, 0, 0);
+
+  renderer.render(cena, camera);
+  return paraBlob(renderer.domElement);
+}
+
+
