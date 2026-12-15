@@ -16,7 +16,7 @@ namespace CVExplorer.Host.Features.Materials;
 public sealed class MaterialService
 {
     /// <summary>Sobe quando o desenho muda, para invalidar as miniaturas antigas.</summary>
-    private const int VersaoPipeline = 1;
+    private const int VersaoPipeline = 2;
 
     /// <summary>Sobe quando a conversão de mapas para o navegador muda.</summary>
     private const int VersaoTextura = 1;
@@ -606,6 +606,14 @@ public sealed class MaterialService
     }
 
     public static string IdCache(string chaveMaterial) => chaveMaterial.ToLowerInvariant();
+
+    /// <summary>
+    /// Miniatura e metadados que o proprio app grava na pasta do material. Sao cache, nao
+    /// conteudo: ficam de fora das listagens mesmo com "mostrar ocultos" ligado.
+    /// </summary>
+    public static bool EhCacheDeMaterial(string nome) =>
+        nome.EndsWith(".cvmat.webp", StringComparison.OrdinalIgnoreCase)
+        || nome.EndsWith(".cvmat.json", StringComparison.OrdinalIgnoreCase);
 
     private static (string Webp, string Json) CaminhoCache(string pasta, string chaveMaterial)
     {

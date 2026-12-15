@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CVExplorer.Host;
+using CVExplorer.Host.Features.FileSystem;
 using CVExplorer.Host.Features.Materials;
 using CVExplorer.Host.Features.Media;
 using ImageMagick;
@@ -158,6 +159,20 @@ public sealed class MaterialServiceTests
         var atrasado = Json(await servico.SalvarAsync(pasta, id, chave, WebpMinimo, CancellationToken.None));
         Assert.False(atrasado.GetProperty("ok").GetBoolean());
         Assert.True(atrasado.GetProperty("desatualizado").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ListagemIgnoraOCacheDoMaterialMesmoComOcultos()
+    {
+        var pasta = PastaTemp();
+        Textura(pasta, "parede_albedo.png");
+        File.WriteAllText(Path.Combine(pasta, "parede.cvmat.json"), "{}");
+        File.WriteAllBytes(Path.Combine(pasta, "parede.cvmat.webp"), WebpMinimo);
+
+        var itens = await DirectoryLister.ListAsync(
+            pasta, showHidden: true, _ => Task.CompletedTask, CancellationToken.None);
+
+        Assert.Equal(["parede_albedo.png"], itens.Select((i) => i.Nome).ToArray());
     }
 
     [Fact]

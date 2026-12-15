@@ -660,7 +660,12 @@ async function abrirMaterial(caminho, deteccao) {
       const slots = material.slots.filter((slot) => slot.url);
 
       const texturas = await material3d.carregarTexturas(slots);
-      const mat = material3d.construirMaterial(slots, texturas);
+
+      // Raio da malha em unidades do arquivo: o deslocamento é proporcional a ele.
+      objeto.updateMatrixWorld(true);
+      const caixa = new THREE.Box3().setFromObject(objeto, true);
+      const raio = caixa.getBoundingSphere(new THREE.Sphere()).radius || 1;
+      const mat = material3d.construirMaterial(slots, texturas, raio);
       objeto.traverse((no) => {
         if (no.isMesh && no.material?.name === 'MATERIAL') no.material = mat;
       });

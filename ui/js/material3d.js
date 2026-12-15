@@ -14,8 +14,12 @@ import { CORES_CARTAO } from './coresCartao.js';
 
 export const URL_SHADERBALL = new URL('../assets/shaderball.glb', import.meta.url).href;
 
-/** Escala do deslocamento em relação ao raio do shaderball (já normalizado em 1). */
-const DESLOCAMENTO = 0.035;
+/**
+ * Escala do deslocamento como fração do raio do modelo. Precisa ser relativa: o GLB
+ * tem raio ~10.5 em unidades próprias, então um valor absoluto de 0.035 não mexia em
+ * nada que se visse.
+ */
+const DESLOCAMENTO = 0.05;
 
 /**
  * Câmera da miniatura: azimute e elevação em graus (0° = de frente para o shaderball).
@@ -236,9 +240,10 @@ export async function carregarTexturas(slots, limite = LADO_TEXTURA_PADRAO) {
 
 /**
  * Constrói o MeshPhysicalMaterial a partir dos slots: mapa por papel, troca de canal
- * (ORM/RMA) e inversão (gloss) pelo `onBeforeCompile`.
+ * (ORM/RMA) e inversão (gloss) pelo `onBeforeCompile`. `raioModelo` é o raio da malha
+ * em unidades do arquivo: o deslocamento é uma fração dele (ver DESLOCAMENTO).
  */
-export function construirMaterial(slots, mapaTexturas) {
+export function construirMaterial(slots, mapaTexturas, raioModelo = 1) {
   const material = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     roughness: 0.55,
@@ -252,6 +257,7 @@ export function construirMaterial(slots, mapaTexturas) {
   }
 
   const trocas = [];
+  const trocasVertice = [];
   const pedir = (slot, srgb) => {
     const textura = mapaTexturas.get(slot.url);
     if (!textura) return null;
@@ -318,20 +324,35 @@ export function construirMaterial(slots, mapaTexturas) {
 
   const displacement = porPapel.get('displacement');
   if (displacement) {
+    const escala = DESLOCAMENTO * (raioModelo || 1);
     material.displacementMap = pedir(displacement, false);
-    material.displacementScale = DESLOCAMENTO;
-    material.displacementBias = -DESLOCAMENTO * 0.5;
+    material.displacementScale = escala;
+    material.displacementBias = -escala * 0.5;
+
+    // O three amostra sempre o canal R do mapa; um deslocamento empacotado noutro
+    // canal (o mesmo arquivo do ARM, por exemplo) precisa da troca no vertex shader.
+    const canal = displacement.canal && displacement.canal !== 'l' ? displacement.canal : 'r';
+    if (canal !== 'r') {
+      trocasVertice.push([
+        'texture2D( displacementMap, vDisplacementMapUv ).x',
+        `texture2D( displacementMap, vDisplacementMapUv ).${canal}`,
+      ]);
+    }
   }
 
-  if (trocas.length > 0) {
+  if (trocas.length > 0 || trocasVertice.length > 0) {
     const antes = material.onBeforeCompile?.bind(material);
     material.onBeforeCompile = (shader, renderer) => {
       antes?.(shader, renderer);
       for (const [de, para] of trocas) {
         shader.fragmentShader = shader.fragmentShader.split(de).join(para);
       }
+      for (const [de, para] of trocasVertice) {
+        shader.vertexShader = shader.vertexShader.split(de).join(para);
+      }
     };
-    material.customProgramCacheKey = () => trocas.map((t) => t[1]).join('|');
+    material.customProgramCacheKey = () => trocas.map((t) => t[1]).join('|')
+      + trocasVertice.map((t) => t[1]).join('|');
   }
 
   return material;
@@ -466,8 +487,14 @@ export async function renderizarMiniatura(pedido, criarCanvas) {
   const objeto = modelo.raiz.clone(true);
   aplicarFaixaDeCores(objeto);
 
+  // O deslocamento é uma fração do raio, então a medida da malha vem antes do material.
+  objeto.updateMatrixWorld(true);
+  const caixa = new THREE.Box3().setFromObject(objeto, true);
+  const centro = caixa.getCenter(new THREE.Vector3());
+  const esfera = caixa.getBoundingSphere(new THREE.Sphere());
+
   const mapaTexturas = await carregarTexturas(pedido.slots, pedido.ladoTextura ?? LADO_TEXTURA_PADRAO);
-  const material = construirMaterial(pedido.slots, mapaTexturas);
+  const material = construirMaterial(pedido.slots, mapaTexturas, esfera.radius);
   objeto.traverse((no) => {
     if (no.isMesh && no.material?.name === 'MATERIAL') no.material = material;
   });
@@ -479,11 +506,7 @@ export async function renderizarMiniatura(pedido, criarCanvas) {
 
   renderer.toneMappingExposure = 2 ** (pedido.exposicao ?? 0);
 
-  // Normaliza o shaderball (centro na origem, raio 1) e enquadra na diagonal.
-  objeto.updateMatrixWorld(true);
-  const caixa = new THREE.Box3().setFromObject(objeto, true);
-  const centro = caixa.getCenter(new THREE.Vector3());
-  const esfera = caixa.getBoundingSphere(new THREE.Sphere());
+  // Centra o shaderball na origem e enquadra na diagonal.
   objeto.position.sub(centro);
 
   // Plano próximo encostado no objeto: com um `near` minúsculo o buffer de

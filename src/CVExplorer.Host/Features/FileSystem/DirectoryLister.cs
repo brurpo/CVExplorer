@@ -1,3 +1,4 @@
+using CVExplorer.Host.Features.Materials;
 using CVExplorer.Host.Features.Projects;
 
 namespace CVExplorer.Host.Features.FileSystem;
@@ -38,6 +39,12 @@ public static class DirectoryLister
 
             // O marcador do projeto e metadado do app, nao um arquivo de trabalho.
             if (info is FileInfo && info.Name.Equals(ProjectMarker.FileName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // A miniatura do material (.cvmat.webp/.json) e cache do app, nao conteudo.
+            if (info is FileInfo && MaterialService.EhCacheDeMaterial(info.Name))
             {
                 continue;
             }

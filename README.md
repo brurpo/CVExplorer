@@ -383,9 +383,10 @@ como itens comuns da grade.
 
 **Cache na pasta do material.** A miniatura do shaderball é gravada ao lado das texturas como
 `<material>.cvmat.webp` + `<material>.cvmat.json` (ocultos); quando a pasta não tem escrita, cai
-para `%LOCALAPPDATA%\CVExplorer\miniaturas`. A chave inclui tamanho e data de **todas** as
-texturas do conjunto, o HDRI e a exposição: mudou qualquer um, a miniatura é refeita sozinha;
-voltar à pasta com tudo igual mostra a do cache na hora.
+para `%LOCALAPPDATA%\CVExplorer\miniaturas`. Os dois são cache do app, não conteúdo: ficam
+**fora das listagens e da busca** mesmo com "mostrar ocultos" ligado. A chave inclui tamanho e
+data de **todas** as texturas do conjunto, o HDRI e a exposição: mudou qualquer um, a miniatura é
+refeita sozinha; voltar à pasta com tudo igual mostra a do cache na hora.
 
 **Rápido por construção.** O GLB e o HDRI são carregados uma vez por Web Worker (dois workers,
 cada um com seu renderizador); o HDRI vira um PMREM uma única vez (o "prebake": todos os níveis
@@ -405,6 +406,12 @@ ColorChecker em faixas verticais — os UVs da malha já distribuem as 24 cores.
 shaderball navegável os planos da câmera passam a acompanhar o modelo (`near` = 2% do raio,
 `far` = 40×): com o `near` minúsculo de antes o buffer de profundidade perdia precisão e as
 superfícies coladas do GLB brigavam (o z-fighting que aparecia na prévia).
+
+**Deslocamento.** O papel `displacement`/`height` entra pelo vertex shader do three, com a
+escala proporcional ao raio da malha (5% do raio, centrado no zero) — o GLB tem raio ~10,5 em
+unidades próprias, então um valor absoluto de 0,035 não mexia em nada visível. Se o mapa de
+deslocamento estiver empacotado noutro canal (o mesmo arquivo do ARM, por exemplo), o `x` do
+shader é trocado pelo canal certo, como nos demais mapas.
 
 **Opções**: em **Configurações → Materiais** dá para escolher o **HDRI** (padrão `studio.exr`
 embutido) e a **exposição em EV** do shaderball; trocar qualquer uma refaz as miniaturas.

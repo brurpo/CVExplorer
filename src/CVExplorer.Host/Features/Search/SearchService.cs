@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using CVExplorer.Host.Features.FileSystem;
+using CVExplorer.Host.Features.Materials;
 
 namespace CVExplorer.Host.Features.Search;
 
@@ -126,6 +127,12 @@ public sealed class SearchService
                                 }
 
                                 if (encontrados >= options.MaxResultados)
+                                {
+                                    continue;
+                                }
+
+                                // Cache de miniatura de material: nao e arquivo de trabalho.
+                                if (MaterialService.EhCacheDeMaterial(info.Name))
                                 {
                                     continue;
                                 }
