@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -33,6 +34,9 @@ public sealed class MaterialService
     private readonly PlayerServer _player;
     private readonly HdriSource _hdri;
     private readonly FfmpegLocator _ffmpeg;
+    private readonly ConcurrentDictionary<string, Task<bool>> _conversoes = new();
+    // Conversões pesadas (decodificar EXR/TIF de 4k+) em paralelo, mas sem tomar a máquina.
+    private readonly SemaphoreSlim _conversaoLimite = new(Math.Clamp(Environment.ProcessorCount / 4, 2, 4));
 
     public MaterialService(AppSettings settings, PlayerServer player, HdriSource hdri, FfmpegLocator ffmpeg)
     {
@@ -124,7 +128,7 @@ public sealed class MaterialService
                 chave,
                 principal = grupo.ArquivoPrincipal,
                 arquivos = grupo.Arquivos.Select(a => a.Caminho).ToArray(),
-                slots = await SlotsDoNavegadorAsync(grupo, ct, converterAgora: true).ConfigureAwait(false),
+                slots = await SlotsDoNavegadorAsync(grupo, ct, converterAgora: false).ConfigureAwait(false),
             },
         };
     }
@@ -201,17 +205,49 @@ public sealed class MaterialService
         var nome = $"map-{hash}.webp";
         var destino = Path.Combine(AppPaths.ThumbsDir, nome);
 
-        if (!File.Exists(destino))
+        if (File.Exists(destino))
         {
-            ct.ThrowIfCancellationRequested();
-            var converteu = await Task.Run(() => ConverterTextura(caminho, destino, ct), ct).ConfigureAwait(false);
-            if (!converteu)
+            return $"https://{AppPaths.ThumbsVirtualHost}/{nome}";
+        }
+
+        // A mesma textura pode ser pedida por vários grupos (ou pela miniatura e pela
+        // prévia ao mesmo tempo): converte uma vez só.
+        var emAndamento = _conversoes.GetOrAdd(nome, _ => Task.Run(
+            () => ConverterComLimite(caminho, destino, ct),
+            ct));
+
+        try
+        {
+            await emAndamento.ConfigureAwait(false);
+        }
+        finally
+        {
+            if (emAndamento.IsCompleted)
             {
-                return null;
+                _conversoes.TryRemove(nome, out _);
             }
         }
 
-        return $"https://{AppPaths.ThumbsVirtualHost}/{nome}";
+        return File.Exists(destino) ? $"https://{AppPaths.ThumbsVirtualHost}/{nome}" : null;
+    }
+
+    private bool ConverterComLimite(string caminho, string destino, CancellationToken ct)
+    {
+        _conversaoLimite.Wait(ct);
+        try
+        {
+            // Outra chamada pode ter terminado enquanto esperava a vez.
+            if (File.Exists(destino))
+            {
+                return true;
+            }
+
+            return ConverterTextura(caminho, destino, ct);
+        }
+        finally
+        {
+            _conversaoLimite.Release();
+        }
     }
 
     private bool ConverterTextura(string caminho, string destino, CancellationToken ct)

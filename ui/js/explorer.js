@@ -942,9 +942,17 @@ function renderizarCombinado(itens) {
 
   const assinatura = assinaturaDaLista(itens);
   if (!materiais.pronto(state.caminho, assinatura)) {
+    // A listagem chega em lotes: agrupar a cada lote pediria o mesmo trabalho ao host
+    // várias vezes (e a assinatura nunca bate). Espera o diretório terminar de carregar.
+    if (state.carregando) {
+      renderizarGrade(itens);
+      return;
+    }
+
     // Enquanto o host agrupa, a grade normal segura a tela.
-    if (assinatura !== assinaturaCombinada) {
-      assinaturaCombinada = assinatura;
+    const chave = `${state.caminho}|${assinatura}`;
+    if (chave !== assinaturaCombinada) {
+      assinaturaCombinada = chave;
       materiais.carregar(state.caminho, assinatura)
         .then(() => {
           if (state.visao === 'combinado') desenhar();
@@ -956,7 +964,7 @@ function renderizarCombinado(itens) {
     return;
   }
 
-  assinaturaCombinada = assinatura;
+  assinaturaCombinada = `${state.caminho}|${assinatura}`;
   renderizarGrade(materiais.combinar(itens, ordenar));
 }
 
@@ -2249,7 +2257,8 @@ const VISOES = ['grade', 'combinado', 'lista'];
 const ICONES_VISAO = {
   lista: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>',
   grade: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
-  combinado: '<svg viewBox="0 0 24 24"><circle cx="6.8" cy="6.8" r="3.6"/><rect x="14" y="3.2" width="7" height="7" rx="1.5"/><rect x="3.2" y="14" width="7" height="7" rx="1.5"/><circle cx="17.4" cy="17.4" r="3.6"/></svg>',
+  // Shaderball: a esfera com a concavidade e o pé — bem diferente da grade de quadrados.
+  combinado: '<svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="7.6"/><path d="M8.4 7.6a5.4 5.4 0 0 1 3.6-2.4"/><path d="M8.8 19.8h6.4"/></svg>',
 };
 
 /** O ícone do botão é o da visão atual (lista, miniaturas ou combinada). */

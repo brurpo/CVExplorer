@@ -22,6 +22,10 @@ const pendentes = new Map();
 const fila = [];
 const renderizados = new Map();
 
+// URL de cada mapa já convertido pelo host (por caminho). O host devolve null para o
+// que o navegador lê direto, e o slot já vem com a URL nesse caso.
+const conversoes = new Map();
+
 let ativos = 0;
 const MAX_SIMULTANEAS = 2;
 
@@ -53,11 +57,19 @@ export async function carregar(pasta, assinatura) {
     slots: g.slots ?? [],
   }));
 
+  // Listagem nova: os arquivos podem ter mudado, então as URLs de conversão antigas
+  // não valem mais como atalho (o host recalcula pela data do arquivo de qualquer forma).
+  conversoes.clear();
+
   for (const grupo of estado.grupos) {
     if (grupo.cacheUrl) {
       emCache.set(chaveDoGrupo(grupo), grupo.cacheUrl);
     }
   }
+
+  // Já começa a converter os mapas pesados (EXR/TIF/TX) em segundo plano: quando a
+  // telha da vez chegar, a conversão já está pronta ou em andamento.
+  preConverter();
 
   return estado;
 }
@@ -66,10 +78,70 @@ export function limpar() {
   emCache.clear();
   falhas.clear();
   pendentes.clear();
+  conversoes.clear();
   fila.length = 0;
   estado.pasta = null;
   estado.assinatura = null;
   estado.grupos = [];
+}
+
+// ---- conversão sob demanda ---------------------------------------------------
+
+function urlDoMapa(arquivo) {
+  let promessa = conversoes.get(arquivo);
+  if (promessa) return promessa;
+
+  promessa = call('mat.textura', { caminho: arquivo })
+    .then((resposta) => (resposta?.ok ? resposta.url ?? null : null))
+    .catch(() => null);
+
+  conversoes.set(arquivo, promessa);
+  return promessa;
+}
+
+/**
+ * Garante que cada slot do material tem uma URL que o navegador lê. Devolve o próprio
+ * material (os slots são atualizados no lugar) para encadear sem copiar.
+ */
+export async function garantirUrls(material) {
+  if (!material?.slots) return material;
+
+  await Promise.all(material.slots.map(async (slot) => {
+    if (slot.url) return;
+    const url = await urlDoMapa(slot.arquivo);
+    if (url) slot.url = url;
+  }));
+
+  return material;
+}
+
+/** Converte em segundo plano os mapas que ainda faltam, 2 de cada vez. */
+function preConverter() {
+  const pendentesDeConversao = [];
+  for (const grupo of estado.grupos) {
+    if (grupo.cacheUrl) continue;
+    for (const slot of grupo.slots) {
+      if (!slot.url) pendentesDeConversao.push(slot);
+    }
+  }
+
+  let emCurso = 0;
+  const bombearConversao = () => {
+    while (emCurso < 2 && pendentesDeConversao.length > 0) {
+      const slot = pendentesDeConversao.shift();
+      emCurso++;
+      urlDoMapa(slot.arquivo)
+        .then((url) => {
+          if (url) slot.url = url;
+        })
+        .finally(() => {
+          emCurso--;
+          bombearConversao();
+        });
+    }
+  };
+
+  bombearConversao();
 }
 
 /** Monta a lista da grade: um item por material + o que sobrou de arquivo comum. */
@@ -152,19 +224,19 @@ function registrarFalha(chave) {
 
 // ---- worker ----------------------------------------------------------------
 
-let worker = null;
-let prontoWorker = null;
+const MAX_WORKERS = 2;
+const workers = [];
 let proximoId = 1;
 
-function garantirWorker() {
-  if (worker) return worker;
+function criarWorker() {
+  const w = new Worker('./js/thumbMatWorker.js', { type: 'module' });
+  const entrada = { worker: w, pronto: null, quebrado: false };
 
-  worker = new Worker('./js/thumbMatWorker.js', { type: 'module' });
-  prontoWorker = new Promise((resolve, reject) => {
-    worker.onmessage = (evento) => {
+  entrada.pronto = new Promise((resolve, reject) => {
+    w.onmessage = (evento) => {
       const { tipo, id, buffer, erro } = evento.data ?? {};
       if (tipo === 'pronto') {
-        resolve(worker);
+        resolve(entrada);
         return;
       }
 
@@ -176,19 +248,46 @@ function garantirWorker() {
       else pendente.resolve(buffer);
     };
 
-    worker.onerror = (evento) => {
+    w.onerror = (evento) => {
       const erro = new Error(evento.message || 'worker do shaderball falhou');
+      entrada.quebrado = true;
       reject(erro);
-      for (const pendente of renderizados.values()) pendente.reject(erro);
-      renderizados.clear();
-      worker = null;
-      prontoWorker = null;
+      for (const [id, pendente] of renderizados) {
+        if (pendente.worker === entrada) {
+          renderizados.delete(id);
+          pendente.reject(erro);
+        }
+      }
     };
 
     setTimeout(() => reject(new Error('worker do shaderball sem resposta')), 20000);
   });
 
-  return worker;
+  workers.push(entrada);
+  return entrada;
+}
+
+/** Escolhe um worker vivo com menos trabalho pendente; cria outro até o limite. */
+function escolherWorker() {
+  const vivos = workers.filter((w) => !w.quebrado);
+  if (vivos.length < Math.min(MAX_WORKERS, Math.max(1, (navigator.hardwareConcurrency ?? 4) - 2))) {
+    return criarWorker();
+  }
+
+  let escolhido = vivos[0];
+  let menorCarga = Infinity;
+  for (const entrada of vivos) {
+    let carga = 0;
+    for (const pendente of renderizados.values()) {
+      if (pendente.worker === entrada) carga++;
+    }
+    if (carga < menorCarga) {
+      menorCarga = carga;
+      escolhido = entrada;
+    }
+  }
+
+  return escolhido;
 }
 
 async function desenharNoWorker(pedido) {
@@ -196,13 +295,20 @@ async function desenharNoWorker(pedido) {
     throw new Error('sem worker');
   }
 
-  const w = garantirWorker();
-  await prontoWorker;
+  const entrada = escolherWorker();
+
+  try {
+    await entrada.pronto;
+  } catch (erro) {
+    // Worker que não carregou: tenta de novo com um novo (a falha pode ser do módulo).
+    entrada.quebrado = true;
+    throw erro;
+  }
 
   const id = proximoId++;
   const buffer = await new Promise((resolve, reject) => {
-    renderizados.set(id, { resolve, reject });
-    w.postMessage({ id, pedido }, []);
+    renderizados.set(id, { resolve, reject, worker: entrada });
+    entrada.worker.postMessage({ id, pedido }, []);
     setTimeout(() => {
       if (renderizados.has(id)) {
         renderizados.delete(id);
@@ -247,23 +353,17 @@ async function renderizar(pedido) {
   const grupo = pedido.grupo;
   const lado = Math.max(96, Math.min(512, Math.round(pedido.tamanho || 256)));
 
-  // EXR/TIF/TX não abrem no navegador: o host converte sob demanda (só quando a
-  // miniatura vai mesmo ser desenhada) e guarda a URL no slot.
-  const slots = [];
-  for (const slot of grupo.slots) {
-    if (slot.url) {
-      slots.push(slot);
-      continue;
-    }
-
-    const resposta = await call('mat.textura', { caminho: slot.arquivo });
-    if (!resposta?.url) throw new Error(`mapa sem conversao: ${slot.papel}`);
-    slot.url = resposta.url;
-    slots.push(slot);
+  // EXR/TIF/TX não abrem no navegador: o host converte sob demanda (em paralelo) e
+  // guarda a URL no slot. A pré-conversão já adianta a maior parte desse trabalho.
+  await garantirUrls(grupo);
+  const slots = grupo.slots.filter((slot) => slot.url);
+  if (slots.length === 0) {
+    throw new Error(`mapa sem conversao em ${grupo.nome}`);
   }
 
   const dados = await desenharNoWorker({
     lado,
+    ladoTextura: 512,
     slots,
     hdri: estado.hdri,
     exposicao: estado.exposicao,

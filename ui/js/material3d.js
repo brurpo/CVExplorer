@@ -17,6 +17,16 @@ export const URL_SHADERBALL = new URL('../assets/shaderball.glb', import.meta.ur
 /** Escala do deslocamento em relação ao raio do shaderball (já normalizado em 1). */
 const DESLOCAMENTO = 0.035;
 
+/**
+ * Câmera da miniatura: azimute e elevação em graus (0° = de frente para o shaderball).
+ * O ângulo mostra a concavidade do shaderball e o selo na mesma vista, como um render
+ * de produto — é a vista fixa das telhas combinadas e do tile do inspetor.
+ */
+export const ANGULO_MINIATURA = { azimute: 42, elevacao: 16 };
+
+/** Lado máximo das texturas levadas para o shaderball (a pasta pode ter 4k/8k). */
+const LADO_TEXTURA_PADRAO = 1024;
+
 let shaderball = null;
 let rendererMini = null;
 const ambientes = new WeakMap();
@@ -106,19 +116,89 @@ export function aplicarFaixaDeCores(objeto) {
 
 // ---- texturas dos slots ----------------------------------------------------
 
-async function carregarTextura(url) {
-  const emCache = texturas.get(url);
+/**
+ * Largura e altura lidas do cabeçalho (PNG / JPEG / WebP), só com os primeiros bytes.
+ * Serve para reduzir a textura na decodificação — decodificar 4k/8k e reduzir depois
+ * custa o mesmo, mas o bitmap e a subida para a GPU ficam 16× menores.
+ */
+async function dimensoesDaImagem(blob) {
+  try {
+    const buf = new Uint8Array(await blob.slice(0, 131072).arrayBuffer());
+    const dv = new DataView(buf.buffer);
+
+    // PNG: IHDR começa em 8 e as dimensões ficam em 16..24.
+    if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      return { largura: dv.getUint32(16), altura: dv.getUint32(20) };
+    }
+
+    // JPEG: percorre os segmentos até um SOFn (tem as dimensões).
+    if (buf.length > 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xFF) { i++; continue; }
+        const marcador = buf[i + 1];
+        if (marcador === 0xFF) { i++; continue; }
+        if (marcador === 0xD8 || marcador === 0x01 || (marcador >= 0xD0 && marcador <= 0xD7)) { i += 2; continue; }
+        const tamanho = dv.getUint16(i + 2);
+        const ehSof = marcador >= 0xC0 && marcador <= 0xCF
+          && marcador !== 0xC4 && marcador !== 0xC8 && marcador !== 0xCC;
+        if (ehSof) {
+          return { largura: dv.getUint16(i + 7), altura: dv.getUint16(i + 5) };
+        }
+        if (tamanho < 2) break;
+        i += 2 + tamanho;
+      }
+      return null;
+    }
+
+    // WebP: RIFF....WEBP + VP8X (24 bits), VP8 (14 bits) ou VP8L (14 bits).
+    if (buf.length > 32 && buf[0] === 0x52 && buf[8] === 0x57 && buf[9] === 0x45) {
+      const tipo = String.fromCharCode(buf[12], buf[13], buf[14], buf[15]);
+      if (tipo === 'VP8X') {
+        return {
+          largura: 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16)),
+          altura: 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16)),
+        };
+      }
+      if (tipo === 'VP8 ') {
+        return { largura: dv.getUint16(26, true) & 0x3FFF, altura: dv.getUint16(28, true) & 0x3FFF };
+      }
+      if (tipo === 'VP8L') {
+        const bits = dv.getUint32(21, true);
+        return { largura: (bits & 0x3FFF) + 1, altura: ((bits >> 14) & 0x3FFF) + 1 };
+      }
+    }
+  } catch {
+    // cabeçalho inesperado: segue sem reduzir
+  }
+
+  return null;
+}
+
+async function carregarTextura(url, limite) {
+  const chave = `${url}|${limite}`;
+  const emCache = texturas.get(chave);
   if (emCache) {
     // Mantém a entrada no fim da fila (LRU simples pelo Map).
-    texturas.delete(url);
-    texturas.set(url, emCache);
+    texturas.delete(chave);
+    texturas.set(chave, emCache);
     return emCache;
   }
 
   const resposta = await fetch(url);
   if (!resposta.ok) throw new Error(`textura nao carregou: ${resposta.status}`);
   const blob = await resposta.blob();
-  const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
+
+  const opcoes = { premultiplyAlpha: 'none' };
+  const dim = await dimensoesDaImagem(blob);
+  if (dim && Math.max(dim.largura, dim.altura) > limite) {
+    const fator = limite / Math.max(dim.largura, dim.altura);
+    opcoes.resizeWidth = Math.max(1, Math.round(dim.largura * fator));
+    opcoes.resizeHeight = Math.max(1, Math.round(dim.altura * fator));
+    opcoes.resizeQuality = 'medium';
+  }
+
+  const bitmap = await createImageBitmap(blob, opcoes);
 
   const textura = new THREE.Texture(bitmap);
   // O shaderball vem do glTF (V para baixo): a imagem entra como está, sem inverter.
@@ -128,26 +208,29 @@ async function carregarTextura(url) {
   textura.wrapT = THREE.RepeatWrapping;
   textura.needsUpdate = true;
 
-  texturas.set(url, textura);
+  texturas.set(chave, textura);
   if (texturas.size > MAX_TEXTURAS) {
     const [primeira, velha] = texturas.entries().next().value;
     texturas.delete(primeira);
     velha.dispose();
+    velha.image?.close?.();
   }
 
   return textura;
 }
 
-const SRGB = ['albedo', 'emissive'];
-
-/** Carrega (com cache por URL) as texturas de todos os slots do material. */
-export async function carregarTexturas(slots) {
+/** Carrega (com cache por URL + tamanho) as texturas de todos os slots, em paralelo. */
+export async function carregarTexturas(slots, limite = LADO_TEXTURA_PADRAO) {
   const mapa = new Map();
+  const pedidos = [];
+
   for (const slot of slots ?? []) {
-    if (mapa.has(slot.url)) continue;
-    mapa.set(slot.url, await carregarTextura(slot.url));
+    if (!slot?.url || mapa.has(slot.url)) continue;
+    mapa.set(slot.url, null);
+    pedidos.push(carregarTextura(slot.url, limite).then((textura) => mapa.set(slot.url, textura)));
   }
 
+  await Promise.all(pedidos);
   return mapa;
 }
 
@@ -383,7 +466,7 @@ export async function renderizarMiniatura(pedido, criarCanvas) {
   const objeto = modelo.raiz.clone(true);
   aplicarFaixaDeCores(objeto);
 
-  const mapaTexturas = await carregarTexturas(pedido.slots);
+  const mapaTexturas = await carregarTexturas(pedido.slots, pedido.ladoTextura ?? LADO_TEXTURA_PADRAO);
   const material = construirMaterial(pedido.slots, mapaTexturas);
   objeto.traverse((no) => {
     if (no.isMesh && no.material?.name === 'MATERIAL') no.material = material;
@@ -403,9 +486,18 @@ export async function renderizarMiniatura(pedido, criarCanvas) {
   const esfera = caixa.getBoundingSphere(new THREE.Sphere());
   objeto.position.sub(centro);
 
-  const camera = new THREE.PerspectiveCamera(32, 1, esfera.radius * 0.05, esfera.radius * 10);
+  // Plano próximo encostado no objeto: com um `near` minúsculo o buffer de
+  // profundidade perde precisão e as superfícies coladas do shaderball brigam.
+  const camera = new THREE.PerspectiveCamera(32, 1, esfera.radius * 1.2, esfera.radius * 8);
   const distancia = (esfera.radius / Math.sin((32 * Math.PI) / 360)) * 0.92;
-  camera.position.set(distancia * 0.42, distancia * 0.28, distancia * 0.86);
+  const { azimute, elevacao } = pedido.angulo ?? ANGULO_MINIATURA;
+  const az = (azimute * Math.PI) / 180;
+  const el = (elevacao * Math.PI) / 180;
+  camera.position.set(
+    Math.sin(az) * Math.cos(el) * distancia,
+    Math.sin(el) * distancia,
+    Math.cos(az) * Math.cos(el) * distancia,
+  );
   camera.lookAt(0, 0, 0);
 
   renderer.render(cena, camera);

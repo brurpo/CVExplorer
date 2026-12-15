@@ -3,12 +3,21 @@ import { t } from './i18n.js';
 import * as fmt from './format.js';
 import * as thumbs from './thumbnails.js';
 import * as saidaAudio from './saidaAudio.js';
+import * as materiais from './materiais.js';
+import * as material3d from './material3d.js';
 
 const painel = document.getElementById('preview');
 const divisor = document.getElementById('divisor-preview');
 const nomeEl = document.getElementById('preview-nome');
 const corpoEl = document.getElementById('preview-corpo');
 const metaEl = document.getElementById('preview-meta');
+const tileBtn = document.getElementById('preview-tile');
+
+/** Seleção atual do inspetor (para o "Tile" e para descartar detecções atrasadas). */
+let selecaoToken = 0;
+let imagemAtual = null;
+let deteccaoAtual = null;
+let modoTile = false;
 
 const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'hdr', 'tx', 'tga', 'dpx'];
 
@@ -68,19 +77,159 @@ export function liberar(caminhos) {
   return true;
 }
 
+/** Esconde o botão do tile e esquece o material da seleção anterior. */
+function limparMaterial() {
+  imagemAtual = null;
+  deteccaoAtual = null;
+  modoTile = false;
+  if (tileBtn) {
+    tileBtn.hidden = true;
+    tileBtn.classList.remove('ativo');
+  }
+}
+
+function atualizarBotaoTile() {
+  if (!tileBtn) return;
+  tileBtn.hidden = !deteccaoAtual;
+  tileBtn.textContent = modoTile ? t('preview.verImagem') : t('preview.verTile');
+  tileBtn.classList.toggle('ativo', modoTile);
+  tileBtn.title = modoTile ? t('preview.tileVoltar') : t('preview.tileDica');
+}
+
+/** Desenha o tile (shaderball) do material no corpo do inspetor. */
+async function mostrarTile(token) {
+  corpoEl.replaceChildren(spinner());
+  try {
+    // EXR/TIF/TX são convertidos pelo host aqui, em paralelo.
+    await materiais.garantirUrls(deteccaoAtual.material);
+    if (token !== selecaoToken) return;
+
+    const slots = deteccaoAtual.material.slots.filter((slot) => slot.url);
+    if (slots.length === 0) throw new Error('material sem mapa legivel');
+
+    const blob = await material3d.renderizarMiniatura(
+      {
+        lado: 512,
+        ladoTextura: 1024,
+        slots,
+        hdri: deteccaoAtual.hdri,
+        exposicao: deteccaoAtual.exposicao ?? 0,
+      },
+      (lado) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = lado;
+        canvas.height = lado;
+        return canvas;
+      },
+    );
+
+    if (token !== selecaoToken) return;
+
+    const img = document.createElement('img');
+    img.className = 'preview-tile';
+    img.alt = deteccaoAtual.material.nome;
+    img.src = URL.createObjectURL(blob);
+    corpoEl.replaceChildren(img);
+  } catch (erro) {
+    if (token === selecaoToken) {
+      corpoEl.replaceChildren(placeholder(t('preview.semPreview')));
+    }
+    console.error('tile do material', erro?.message ?? erro);
+  }
+}
+
+/** Troca o corpo do inspetor entre a imagem crua e o tile (shaderball) do material. */
+async function alternarTile() {
+  if (!deteccaoAtual || !imagemAtual) return;
+
+  const token = ++selecaoToken;
+  modoTile = !modoTile;
+  atualizarBotaoTile();
+
+  if (!modoTile) {
+    await mostrarImagem(imagemAtual.caminho, imagemAtual.nome);
+    return;
+  }
+
+  await mostrarTile(token);
+}
+
+function spinner() {
+  const el = document.createElement('div');
+  el.className = 'spinner';
+  return el;
+}
+
+/** A seleção é o conjunto inteiro de um material (a telha da visão combinada)? */
+function cobreMaterial(items, material) {
+  const arquivos = new Set((material.arquivos ?? []).map((a) => a.toLowerCase()));
+  return items.length > 1 && items.every((i) => arquivos.has(String(i.Caminho ?? i.caminho).toLowerCase()));
+}
+
+/** Mostra o material selecionado por inteiro: o tile já aberto, com o botão para a imagem. */
+async function mostrarMaterial(deteccao, items, token) {
+  const material = deteccao.material;
+  const modificado = items
+    .map((i) => i.Modificado ?? i.modificado)
+    .filter(Boolean)
+    .sort()
+    .pop();
+
+  const item = {
+    Nome: material.nome,
+    Pasta: false,
+    Tamanho: items.reduce((soma, i) => soma + (i.Tamanho ?? i.tamanho ?? 0), 0),
+    Modificado: modificado,
+  };
+
+  fecharJogador();
+  corpoEl.classList.remove('com-player');
+  corpoEl.replaceChildren();
+  metaEl.replaceChildren();
+  limparMaterial();
+
+  nomeEl.textContent = material.nome;
+  nomeEl.title = material.principal;
+  deteccaoAtual = deteccao;
+  imagemAtual = { caminho: material.principal, nome: fmt.nomearArquivo(material.principal) };
+  modoTile = true;
+  atualizarBotaoTile();
+
+  await mostrarTile(token);
+  if (token !== selecaoToken) return;
+  await preencherMeta(item, material.principal, fmt.extensao(material.principal));
+}
+
 /** Estado vazio: nada selecionado (o painel continua visível). */
 export function limpar() {
+  selecaoToken++;
   fecharJogador();
   corpoEl.classList.remove('com-player');
   nomeEl.textContent = '';
   nomeEl.title = '';
   corpoEl.replaceChildren(placeholder(t('preview.selecione')));
   metaEl.replaceChildren();
+  limparMaterial();
 }
 
 export async function mostrar(items) {
+  selecaoToken++;
+  const token = selecaoToken;
+
   if (items.length !== 1) {
+    limparMaterial();
     if (items.length > 1) {
+      // Vários itens: se são as texturas de um mesmo material (telha combinada),
+      // o inspetor mostra o tile; senão cai no aviso de seleção múltipla.
+      const deteccao = await call('mat.detectar', { caminho: items[0].Caminho ?? items[0].caminho })
+        .catch(() => null);
+      if (token !== selecaoToken) return;
+
+      if (deteccao?.material && cobreMaterial(items, deteccao.material)) {
+        await mostrarMaterial(deteccao, items, token);
+        return;
+      }
+
       fecharJogador();
       corpoEl.classList.remove('com-player');
       nomeEl.textContent = `${items.length} itens`;
@@ -105,24 +254,34 @@ export async function mostrar(items) {
   corpoEl.classList.remove('com-player');
   corpoEl.replaceChildren();
   metaEl.replaceChildren();
+  limparMaterial();
 
   if (ehPasta) {
     corpoEl.appendChild(placeholder(t('preview.selecione')));
     return;
   }
 
-  const carregando = document.createElement('div');
-  carregando.className = 'spinner';
-  corpoEl.appendChild(carregando);
+  corpoEl.appendChild(spinner());
 
   if (IMAGENS.includes(ext)) {
     await mostrarImagem(caminho, nome);
+    imagemAtual = { caminho, nome };
+
+    // Textura que faz parte de um material: habilita o "Tile" (shaderball) e mostra
+    // os mapas do conjunto na ficha, como o resto dos metadados.
+    if (token === selecaoToken) {
+      const deteccao = await call('mat.detectar', { caminho }).catch(() => null);
+      if (token !== selecaoToken) return;
+      deteccaoAtual = deteccao?.material ? deteccao : null;
+      atualizarBotaoTile();
+    }
   } else if (fmt.ehVideo(nome)) {
     await mostrarVideo(item, caminho, nome);
   } else {
     corpoEl.replaceChildren(placeholder(t('preview.semPreview')));
   }
 
+  if (token !== selecaoToken) return;
   await preencherMeta(item, caminho, ext);
 }
 
@@ -576,6 +735,11 @@ async function preencherMeta(item, caminho, ext) {
     }
   }
 
+  if (deteccaoAtual?.material) {
+    linhas.push([t('preview.material'), deteccaoAtual.material.nome]);
+    linhas.push([t('preview.mapas'), deteccaoAtual.material.slots.map((s) => s.papel).join(', ')]);
+  }
+
   linhas.push([t('preview.caminho'), caminho]);
 
   for (const [rotulo, valor] of linhas) {
@@ -593,6 +757,7 @@ async function preencherMeta(item, caminho, ext) {
 export function iniciarPreview() {
   document.getElementById('preview-fechar').addEventListener('click', () => alternar(false));
   document.getElementById('btn-preview').addEventListener('click', () => alternar());
+  tileBtn?.addEventListener('click', () => alternarTile());
 
   let abrir = true;
   try {

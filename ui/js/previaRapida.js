@@ -14,6 +14,7 @@ import * as controlesVideo from './controlesVideo.js';
 import * as saidaAudio from './saidaAudio.js';
 import * as previaPdf from './previaPdf.js';
 import * as material3d from './material3d.js';
+import * as materiais from './materiais.js';
 import { CORES_CARTAO } from './coresCartao.js';
 
 // ACES trabalha em luz linear e o renderer converte para sRGB na saída. O three r169
@@ -460,6 +461,7 @@ function prepararBarra() {
   const exposicaoReset = document.getElementById('previa-exposicao-reset');
   const campoExposicao = document.getElementById('previa-exposicao-campo');
   const latlong = document.getElementById('previa-latlong');
+  const tile = document.getElementById('previa-tile');
   const dica = document.querySelector('.previa-rapida-dica');
 
   const eh3d = atual.categoria === 'modelo3d';
@@ -530,6 +532,27 @@ function prepararBarra() {
     };
   }
 
+  // Arquivo que faz parte de um material: alterna entre a imagem crua e o tile
+  // (shaderball) na mesma janela.
+  if (tile) {
+    const temMaterial = Boolean(atual.material);
+    tile.hidden = !ehMaterial && !(ehImagem && temMaterial && atual.modo !== 'ambiente');
+    tile.classList.toggle('ativo', ehMaterial);
+    tile.textContent = ehMaterial ? t('previa.imagemNormal') : t('previa.verTile');
+    tile.onclick = () => {
+      const caminho = atual?.caminho;
+      if (!caminho) return;
+      if (atual.modo === 'material') {
+        abrirImagem(caminho, true).catch(falhou);
+        return;
+      }
+
+      call('mat.detectar', { caminho })
+        .then((deteccao) => (deteccao?.material ? abrirMaterial(caminho, deteccao) : null))
+        .catch(falhou);
+    };
+  }
+
   if (seletor) {
     seletor.onchange = () => {
       preferencias.ambiente = seletor.value;
@@ -580,13 +603,12 @@ async function abrirImagem(caminho, ignorarMaterial = false) {
   const ext = fmt.extensao(caminho);
 
   // Textura que faz parte de um material (albedo, roughness...): a prévia vira o
-  // shaderball com todos os mapas do conjunto, navegável com o mouse.
-  if (!ignorarMaterial) {
-    const deteccao = await call('mat.detectar', { caminho }).catch(() => null);
-    if (deteccao?.material) {
-      await abrirMaterial(caminho, deteccao);
-      return null;
-    }
+  // shaderball com todos os mapas do conjunto, navegável com o mouse — e o botão da
+  // barra troca para a imagem crua (e de volta).
+  const deteccao = await call('mat.detectar', { caminho }).catch(() => null);
+  if (!ignorarMaterial && deteccao?.material) {
+    await abrirMaterial(caminho, deteccao);
+    return null;
   }
 
   const resposta = await call('fs.preview', { caminho, max: 3200 });
@@ -597,7 +619,13 @@ async function abrirImagem(caminho, ignorarMaterial = false) {
   img.alt = fmt.nomearArquivo(caminho);
   raiz().replaceChildren(img);
 
-  atual = { caminho, ext, categoria: fmt.categoria(ext), modo: 'imagem' };
+  atual = {
+    caminho,
+    ext,
+    categoria: fmt.categoria(ext),
+    modo: 'imagem',
+    material: deteccao?.material ?? null,
+  };
   prepararBarra();
   return resposta;
 }
@@ -626,8 +654,13 @@ async function abrirMaterial(caminho, deteccao) {
       const objeto = base.raiz.clone(true);
       material3d.aplicarFaixaDeCores(objeto);
 
-      const texturas = await material3d.carregarTexturas(material.slots);
-      const mat = material3d.construirMaterial(material.slots, texturas);
+      // Os mapas em EXR/TIF/TX são convertidos pelo host (em paralelo) só agora,
+      // quando o shaderball vai mesmo ser montado.
+      await materiais.garantirUrls(material);
+      const slots = material.slots.filter((slot) => slot.url);
+
+      const texturas = await material3d.carregarTexturas(slots);
+      const mat = material3d.construirMaterial(slots, texturas);
       objeto.traverse((no) => {
         if (no.isMesh && no.material?.name === 'MATERIAL') no.material = mat;
       });
@@ -1133,6 +1166,13 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
         raioModelo = caixa.getBoundingSphere(new THREE.Sphere()).radius || 1;
         objeto.position.sub(centro);
         distancia = raioModelo * 2.4;
+
+        // Planos da câmera colados no modelo: com `near` minúsculo o buffer de
+        // profundidade perde precisão e as superfícies coladas do shaderball brigam
+        // (z-fighting). O zoom mínimo do usuário é 0,05 do raio, então 0,02 cobre.
+        camera.near = raioModelo * 0.02;
+        camera.far = raioModelo * 40;
+        camera.updateProjectionMatrix();
       }
 
       aplicarCamera();
@@ -1148,6 +1188,8 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
       panorama = true;
       distancia = 0.0001;
       camera.fov = 75;
+      camera.near = 0.0001;
+      camera.far = 10000;
       camera.updateProjectionMatrix();
       cena.background = textura;
       cena.remove(principal, preenchimento, ambienteLuz);

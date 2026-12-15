@@ -387,14 +387,24 @@ para `%LOCALAPPDATA%\CVExplorer\miniaturas`. A chave inclui tamanho e data de **
 texturas do conjunto, o HDRI e a exposição: mudou qualquer um, a miniatura é refeita sozinha;
 voltar à pasta com tudo igual mostra a do cache na hora.
 
-**Rápido por construção.** O GLB e o HDRI são carregados uma vez por Web Worker; o HDRI vira um
-PMREM uma única vez (o "prebake": todos os níveis de rugosidade no cubemap) e os shaderballs
-seguintes só trocam texturas — medido ~18 ms por miniatura depois do primeiro desenho. EXR, TIFF,
-HDR, TX e PSD, que o Chromium não abre, são convertidos pelo host **sob demanda** (só quando a
-miniatura vai ser desenhada) para WebP em cache (`map-*.webp`), com leitura própria dos floats do
-`.tx` e sem tone map (são dados de mapa, não foto). A faixa de cores do GLB (material
-`COLOR_STRIP`) recebe o ColorChecker em faixas verticais — os UVs da malha já distribuem as 24
-cores.
+**Rápido por construção.** O GLB e o HDRI são carregados uma vez por Web Worker (dois workers,
+cada um com seu renderizador); o HDRI vira um PMREM uma única vez (o "prebake": todos os níveis
+de rugosidade no cubemap) e os shaderballs seguintes só trocam texturas — medido ~18 ms por
+miniatura depois do primeiro desenho. EXR, TIFF, HDR, TX e PSD, que o Chromium não abre, são
+convertidos pelo host **sob demanda** (listar a pasta e detectar um material não converte nada:
+só a miniatura que vai ser desenhada, ou a prévia aberta, pede o mapa) para WebP em cache
+(`map-*.webp`), com leitura própria dos floats do `.tx` e sem tone map (são dados de mapa, não
+foto). As conversões correm em paralelo (2 a 4 de cada vez, com deduplicação por arquivo) e a
+fila já começa a pré-converter os mapas mais próximos do topo da pasta; as texturas são baixadas
+em paralelo e, acima de 1024 px, reduzidas no `createImageBitmap` (a GPU não recebe um 4K que
+nunca vai aparecer inteiro). A faixa de cores do GLB (material `COLOR_STRIP`) recebe o
+ColorChecker em faixas verticais — os UVs da malha já distribuem as 24 cores.
+
+**Câmera da miniatura.** O ângulo é fixo (42° de azimute, 16° de elevação, em
+`ANGULO_MINIATURA` no `material3d.js`), o mesmo desenho da telha combinada e do inspetor. No
+shaderball navegável os planos da câmera passam a acompanhar o modelo (`near` = 2% do raio,
+`far` = 40×): com o `near` minúsculo de antes o buffer de profundidade perdia precisão e as
+superfícies coladas do GLB brigavam (o z-fighting que aparecia na prévia).
 
 **Opções**: em **Configurações → Materiais** dá para escolher o **HDRI** (padrão `studio.exr`
 embutido) e a **exposição em EV** do shaderball; trocar qualquer uma refaz as miniaturas.
@@ -402,7 +412,14 @@ embutido) e a **exposição em EV** do shaderball; trocar qualquer uma refaz as 
 **Espaço abre o shaderball navegável.** Pressionar espaço numa textura de material (ou duplo
 clique na telha combinada) abre a prévia 3D com o shaderball já montado, com a mesma órbita dos
 modelos (esquerdo orbita, meio desloca, direito/roda dá zoom) e o controle de exposição da barra
-partindo do valor configurado.
+partindo do valor configurado. Nessa janela o botão **Ver tile / Ver imagem** troca entre o
+shaderball e a textura crua.
+
+**Tile no inspetor.** Selecionar uma textura que pertence a um material acrescenta o botão
+**Tile** no topo do painel da direita (e as linhas `Material` e `Mapas` na ficha): ele desenha o
+shaderball ali mesmo, no tamanho do painel, sem abrir a prévia. Selecionar a telha inteira da
+visão combinada já abre o painel no tile, com o botão para voltar à imagem. O botão da barra
+também mudou: a visão combinada ganhou um ícone próprio (esfera com pé), distinto da grade.
 
 ### Como as miniaturas são paralelas
 

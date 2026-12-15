@@ -95,6 +95,33 @@ public sealed class MaterialServiceTests
     }
 
     [Fact]
+    public async Task DetectarNaoConverteMapaPesado()
+    {
+        var pasta = PastaTemp();
+        Textura(pasta, "parede_albedo.png");
+
+        using var tif = new MagickImage(new MagickColor(90, 90, 90), 16, 16);
+        var caminhoTif = Path.Combine(pasta, "parede_normal.tif");
+        File.WriteAllBytes(caminhoTif, tif.ToByteArray(MagickFormat.Tiff));
+
+        var servico = CriarServico(new AppSettings());
+        var resposta = Json(await servico.DetectarAsync(caminhoTif, CancellationToken.None));
+
+        var material = resposta.GetProperty("material");
+        Assert.Equal("parede", material.GetProperty("nome").GetString());
+
+        var normal = material.GetProperty("slots").EnumerateArray()
+            .Single((s) => s.GetProperty("papel").GetString() == "normal");
+        Assert.Equal(JsonValueKind.Null, normal.GetProperty("url").ValueKind);
+
+        // Imagem que não é textura de material: nem chega a listar a pasta.
+        Textura(pasta, "IMG_0001.png");
+        var foto = Path.Combine(pasta, "IMG_0001.png");
+        var nenhum = Json(await servico.DetectarAsync(foto, CancellationToken.None));
+        Assert.Equal(JsonValueKind.Null, nenhum.GetProperty("material").ValueKind);
+    }
+
+    [Fact]
     public async Task MiniaturaFicaNaPastaEscondidaEReinvalidaQuandoMuda()
     {
         var pasta = PastaTemp();
