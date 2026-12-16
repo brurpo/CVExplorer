@@ -353,12 +353,19 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
   }
 
   /**
-   * Canal a amostrar. O host manda 'r'/'g'/'b'/'a' quando o arquivo guarda vários mapas
-   * e 'l' quando o arquivo é de um valor só: esse valor mora no canal R. Mapas cinzentos
-   * têm R=G=B, mas um EXR/TX de um canal só deixa G e B zerados — amostrar o G ali dava
-   * roughness 0 (superfície de espelho).
+   * Canal que este slot amostra — quem decide é o host, ao resolver o material:
+   *  - 'r' | 'g' | 'b' | 'a': o arquivo guarda VÁRIOS mapas empacotados nos canais
+   *    (ARM/ORM/RMA, "_ao_rough_metal"...) e cada slot tem o seu (roughness no G do ARM,
+   *    metallic no B, ao no R — ou o que a ordem do arquivo mandar);
+   *  - 'l': o arquivo traz SÓ este mapa (mapa dedicado) — o valor está no canal R.
+   * Mapas cinzentos têm R=G=B, mas um EXR/TX de um canal só deixa G e B zerados: ler o G
+   * ali dava roughness 0 (peça de espelho). Por isso o dedicado cai no R, e o empacotado
+   * continua no canal que o host mandou.
    */
-  const canalDe = (slot) => (slot.canal && slot.canal !== 'l' ? slot.canal : 'r');
+  const canalDe = (slot) => {
+    const canal = slot.canal ?? '';
+    return canal === '' || canal === 'l' ? 'r' : canal;
+  };
 
   const rough = porPapel.get('roughness');
   if (rough) {
