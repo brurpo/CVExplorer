@@ -388,6 +388,12 @@ rugosidade 0 e a peça virava espelho. Quem manda no canal é o host: um arquivo
 (`_arm`, `_orm`, `_rma` ou nomes com vários papéis) entrega `r`/`g`/`b`/`a` por slot, e o
 resto é `l`, que o shader resolve como R.
 
+A troca de canal acontece no `onBeforeCompile` — e aí tem uma pegadinha do three: nesse ponto
+o shader ainda está com os `#include <...>` crus, o texto dos chunks (onde ficam as amostras)
+só existe depois que o WebGLProgram resolve os includes. O material expande os includes com o
+mesmo regex do three antes de aplicar as trocas; sem isso nenhuma troca casava e todo material
+cinzento continuava lendo o G (por isso o bug sobrevivia à correção do canal).
+
 **Normal DX x GL.** `*_nor_dx_*` tem o verde invertido em relação ao OpenGL, que é o que o
 three desenha: quando a pasta traz as duas convenções, a `_gl_` ganha; quando só existe a
 `_dx_`, o slot marca `inverterY` e o `normalScale` entra com Y negativo.

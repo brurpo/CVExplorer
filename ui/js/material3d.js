@@ -238,6 +238,25 @@ export async function carregarTexturas(slots, limite = LADO_TEXTURA_PADRAO) {
   return mapa;
 }
 
+/** Mesmo regex que o WebGLProgram do three usa para resolver os chunks de shader. */
+const INCLUDE_DE_CHUNK = /^[ \t]*#include +<([\w\d./]+)>/gm;
+
+/**
+ * Resolve os `#include <chunk>` do shader antes do three, para os trocas de canal
+ * encontrarem o texto real das amostras. Include desconhecido fica como está (o three
+ * resolve ou reclama).
+ */
+function expandirIncludes(fonte, profundidade = 0) {
+  if (profundidade > 8 || !fonte.includes('#include')) {
+    return fonte;
+  }
+
+  return fonte.replace(INCLUDE_DE_CHUNK, (linha, nome) => {
+    const trecho = THREE.ShaderChunk[nome];
+    return trecho === undefined ? linha : expandirIncludes(trecho, profundidade + 1);
+  });
+}
+
 /** Mapas de textura que o material usa (na ordem em que a repetição é aplicada). */
 const MAPAS_DO_MATERIAL = [
   'map',
@@ -408,11 +427,21 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
     const antes = material.onBeforeCompile?.bind(material);
     material.onBeforeCompile = (shader, renderer) => {
       antes?.(shader, renderer);
-      for (const [de, para] of trocas) {
-        shader.fragmentShader = shader.fragmentShader.split(de).join(para);
+
+      // Neste ponto o three ainda nao resolveu os `#include <...>`: o texto dos chunks
+      // (onde estao as amostras que queremos trocar) so aparece depois. Expandimos aqui
+      // com o mesmo regex do three; os includes que nao conhecermos ficam para ele.
+      if (trocas.length > 0) {
+        shader.fragmentShader = expandirIncludes(shader.fragmentShader);
+        for (const [de, para] of trocas) {
+          shader.fragmentShader = shader.fragmentShader.split(de).join(para);
+        }
       }
-      for (const [de, para] of trocasVertice) {
-        shader.vertexShader = shader.vertexShader.split(de).join(para);
+      if (trocasVertice.length > 0) {
+        shader.vertexShader = expandirIncludes(shader.vertexShader);
+        for (const [de, para] of trocasVertice) {
+          shader.vertexShader = shader.vertexShader.split(de).join(para);
+        }
       }
     };
     material.customProgramCacheKey = () => trocas.map((t) => t[1]).join('|')
