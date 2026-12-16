@@ -286,22 +286,40 @@ function criarWorker() {
   return entrada;
 }
 
-/** Escolhe um worker vivo com menos trabalho pendente; cria outro até o limite. */
+/**
+ * Escolhe um worker: reaproveita um livre (o que guarda a cena aquecida e as texturas
+ * já decodificadas) e só abre outro — até o limite — quando todos estão ocupados.
+ */
 function escolherWorker() {
   const vivos = workers.filter((w) => !w.quebrado);
-  if (vivos.length < Math.min(MAX_WORKERS, Math.max(1, (navigator.hardwareConcurrency ?? 4) - 2))) {
+  const carga = (entrada) => {
+    let total = 0;
+    for (const pendente of renderizados.values()) {
+      if (pendente.worker === entrada) total++;
+    }
+    return total;
+  };
+
+  if (vivos.length === 0) {
+    return criarWorker();
+  }
+
+  const livre = vivos.find((entrada) => carga(entrada) === 0);
+  if (livre) {
+    return livre;
+  }
+
+  const limite = Math.min(MAX_WORKERS, Math.max(1, (navigator.hardwareConcurrency ?? 4) - 2));
+  if (vivos.length < limite) {
     return criarWorker();
   }
 
   let escolhido = vivos[0];
   let menorCarga = Infinity;
   for (const entrada of vivos) {
-    let carga = 0;
-    for (const pendente of renderizados.values()) {
-      if (pendente.worker === entrada) carga++;
-    }
-    if (carga < menorCarga) {
-      menorCarga = carga;
+    const c = carga(entrada);
+    if (c < menorCarga) {
+      menorCarga = c;
       escolhido = entrada;
     }
   }
@@ -309,12 +327,12 @@ function escolherWorker() {
   return escolhido;
 }
 
-async function desenharNoWorker(pedido) {
+async function desenharNoWorker(pedido, escolhido = null) {
   if (typeof Worker === 'undefined') {
     throw new Error('sem worker');
   }
 
-  const entrada = escolherWorker();
+  const entrada = escolhido ?? escolherWorker();
 
   try {
     await entrada.pronto;
@@ -372,6 +390,22 @@ async function renderizar(pedido) {
   const grupo = pedido.grupo;
   const lado = Math.max(96, Math.min(512, Math.round(pedido.tamanho || 256)));
 
+  // O worker que vai desenhar já começa a decodificar os mapas que o navegador lê
+  // direto (JPG/PNG/WebP) enquanto o host converte os pesados — quem termina por
+  // último manda no tempo, então os dois correm juntos.
+  const entrada = escolherWorker();
+  entrada.pronto
+    .then(() => {
+      const imediatos = grupo.slots.filter((slot) => slot.url);
+      if (imediatos.length > 0) {
+        entrada.worker.postMessage(
+          { tipo: 'texturas', pedido: { ladoTextura: 512, slots: imediatos } },
+          [],
+        );
+      }
+    })
+    .catch(() => {});
+
   // EXR/TIF/TX não abrem no navegador: o host converte sob demanda (em paralelo) e
   // guarda a URL no slot. A pré-conversão já adianta a maior parte desse trabalho.
   await garantirUrls(grupo);
@@ -386,7 +420,7 @@ async function renderizar(pedido) {
     slots,
     hdri: estado.hdri,
     exposicao: estado.exposicao,
-  });
+  }, entrada);
 
   const resposta = await call('mat.salvar', {
     pasta: estado.pasta,
