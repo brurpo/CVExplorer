@@ -1024,6 +1024,9 @@ function criarTelha(item, coluna, linha, largura, altura, alturaLinha) {
   const nome = item.Nome ?? item.nome;
   const ehPasta = item.Pasta ?? item.pasta;
   const grupo = item.__material ?? null;
+  const sequencia = item.__sequencia ?? null;
+  // A telha da sequência mostra o primeiro quadro: miniatura, ícone e ações usam ele.
+  const base = item.__base ?? item;
   const ext = grupo ? '' : fmt.extensao(nome);
   const cat = ehPasta ? 'pasta' : (grupo ? 'imagem' : fmt.categoria(ext));
 
@@ -1055,7 +1058,7 @@ function criarTelha(item, coluna, linha, largura, altura, alturaLinha) {
     thumb.replaceChild(img, atual);
   };
 
-  const emCache = grupo ? grupo.cacheUrl : (usarMiniatura ? thumbs.emCache(item) : null);
+  const emCache = grupo ? grupo.cacheUrl : (usarMiniatura ? thumbs.emCache(base) : null);
 
   if (emCache) {
     const img = document.createElement('img');
@@ -1073,20 +1076,20 @@ function criarTelha(item, coluna, linha, largura, altura, alturaLinha) {
     if (!grupo && !temIconeProprio(cat, ext)) {
       // Sem miniatura, quem aparece é o icone do Windows (256 px, o mesmo do Explorer) —
       // menos nos tipos que já têm desenho próprio (compactado, PDF, videoclipe…).
-      aplicarIconeReal(item, iconeEl);
+      aplicarIconeReal(base, iconeEl);
     }
 
     if (usarMiniatura) {
       const tamanho = Math.round(largura * (window.devicePixelRatio || 1));
       const semMiniatura = () => {
         const atual = thumb.querySelector('.tile-icone');
-        if (atual && !grupo && !temIconeProprio(cat, ext)) aplicarIconeReal(item, atual);
+        if (atual && !grupo && !temIconeProprio(cat, ext)) aplicarIconeReal(base, atual);
       };
 
       if (grupo) {
         materiais.solicitar(grupo, tamanho, mostrarMiniatura, semMiniatura);
       } else {
-        thumbs.solicitar(item, tamanho, mostrarMiniatura, semMiniatura);
+        thumbs.solicitar(base, tamanho, mostrarMiniatura, semMiniatura);
       }
     }
   }
@@ -1103,7 +1106,7 @@ function criarTelha(item, coluna, linha, largura, altura, alturaLinha) {
   rotulo.textContent = nome;
   rotulo.title = grupo
     ? `${nome} — ${grupo.slots.map((s) => s.papel).join(', ')}`
-    : nome;
+    : (sequencia ? `${nome} — ${t('tile.sequencia', { n: sequencia.quadros })}` : nome);
 
   telha.append(thumb, rotulo);
   return telha;
@@ -1566,12 +1569,15 @@ function iniciarLacoSelecao() {
 
 /**
  * Caminhos que uma telha representa. Na visão combinada a telha do material vale por
- * todas as texturas do conjunto: selecionar, copiar ou apagar age sobre elas.
+ * todas as texturas do conjunto e a da sequência por todos os quadros: selecionar,
+ * copiar ou apagar age sobre eles.
  */
 function caminhosDaTelha(caminho) {
   if (state.visao !== 'combinado') return [caminho];
   const grupo = materiais.grupoDoCaminho(caminho);
-  return grupo ? [...grupo.arquivos] : [caminho];
+  if (grupo) return [...grupo.arquivos];
+  const sequencia = materiais.sequenciaDoCaminho(caminho);
+  return sequencia ? [...sequencia.arquivos] : [caminho];
 }
 
 function aoClicar(evento) {
@@ -1665,11 +1671,18 @@ function aoDuploClique(evento) {
 function abrir(item) {
   const caminho = item.Caminho ?? item.caminho;
 
-  // Telha de material: abre o shaderball navegável em vez do arquivo cru.
+  // Telha de material: abre o shaderball navegável em vez do arquivo cru. Telha de
+  // sequência: abre o primeiro quadro na prévia rápida.
   if (state.visao === 'combinado') {
     const grupo = materiais.grupoDoCaminho(caminho);
     if (grupo) {
       call('app.previaRapida', { caminho: grupo.principal }).catch(() => {});
+      return;
+    }
+
+    const sequencia = materiais.sequenciaDoCaminho(caminho);
+    if (sequencia) {
+      call('app.previaRapida', { caminho: sequencia.principal }).catch(() => {});
       return;
     }
   }
@@ -1738,7 +1751,16 @@ async function aoMenuContexto(evento) {
   const ehPasta = primeiro ? (primeiro.Pasta ?? primeiro.pasta) : false;
   const temVideo = selecao.some((i) => fmt.ehVideo(i.Nome ?? i.nome));
 
-  prefetchSequencia(selecao);
+  // Telha de sequência na visão combinada: a seleção são todos os quadros, mas as ações
+  // de sequência (converter em vídeo) olham o primeiro quadro, como se fosse um arquivo.
+  const grupoSequencia = state.visao === 'combinado' && selecao.length > 1 && primeiro
+    ? materiais.sequenciaDoCaminho(primeiro.Caminho ?? primeiro.caminho)
+    : null;
+  const primeiroQuadro = grupoSequencia
+    ? (itensAtuais().find((i) => (i.Caminho ?? i.caminho) === grupoSequencia.principal) ?? primeiro)
+    : primeiro;
+
+  prefetchSequencia(grupoSequencia ? [primeiroQuadro] : selecao);
 
   const itens = [];
 
@@ -1775,10 +1797,10 @@ async function aoMenuContexto(evento) {
       });
     }
 
-    const caminhoPrimeiro = primeiro.Caminho ?? primeiro.caminho;
-    const sequencia = sequencias.get(caminhoPrimeiro);
-    const podeSequencia = umSo
-      && fmt.podeSerSequencia(primeiro.Nome ?? primeiro.nome)
+    const caminhoSequencia = primeiroQuadro.Caminho ?? primeiroQuadro.caminho;
+    const sequencia = sequencias.get(caminhoSequencia);
+    const podeSequencia = (umSo || Boolean(grupoSequencia))
+      && fmt.podeSerSequencia(primeiroQuadro.Nome ?? primeiroQuadro.nome)
       && sequencia !== false;
 
     if (podeSequencia) {
@@ -1786,7 +1808,7 @@ async function aoMenuContexto(evento) {
         rotulo: sequencia?.quadros
           ? t('menu.converterSequencia', { n: sequencia.quadros })
           : t('menu.converterSequenciaGenerica'),
-        acao: () => dialogs.converterSequencia(primeiro, state.config),
+        acao: () => dialogs.converterSequencia(primeiroQuadro, state.config),
       });
     }
 

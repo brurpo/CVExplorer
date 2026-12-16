@@ -610,7 +610,8 @@ function paraBlob(canvas) {
  * @param {(lado:number)=>any} criarCanvas OffscreenCanvas (worker) ou canvas do DOM.
  */
 export async function renderizarMiniatura(pedido, criarCanvas) {
-  const lado = Math.max(96, Math.min(512, Math.round(pedido.lado ?? 256)));
+  // 512 é o teto das telhas; o inspetor maximizado pede 1024.
+  const lado = Math.max(96, Math.min(1024, Math.round(pedido.lado ?? 256)));
   const renderer = renderizadorMiniatura(criarCanvas, lado);
   const modelo = await carregarShaderball(pedido.shaderballUrl);
   const cena = new THREE.Scene();

@@ -1,6 +1,7 @@
 import { call } from './bridge.js';
 import { t } from './i18n.js';
 import * as fmt from './format.js';
+import * as ui from './ui.js';
 import * as thumbs from './thumbnails.js';
 import * as saidaAudio from './saidaAudio.js';
 import * as materiais from './materiais.js';
@@ -14,6 +15,8 @@ const nomeEl = document.getElementById('preview-nome');
 const corpoEl = document.getElementById('preview-corpo');
 const metaEl = document.getElementById('preview-meta');
 const tileBtn = document.getElementById('preview-tile');
+const resetBtn = document.getElementById('preview-reset');
+const maxBtn = document.getElementById('preview-max');
 const repeticaoCampo = document.getElementById('preview-repeticao-campo');
 const repeticao = document.getElementById('preview-repeticao');
 const repeticaoValor = document.getElementById('preview-repeticao-valor');
@@ -27,12 +30,19 @@ let imagemAtual = null;
 let deteccaoAtual = null;
 let modoTile = false;
 
+/** Estado do painel: maximizado (cobre a janela) e se há algo para mostrar. */
+let maximizada = false;
+let temConteudo = false;
+
 const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'hdr', 'tx', 'tga', 'dpx'];
 
 const LARGURA_PADRAO = 320;
 const LARGURA_MINIMA = 240;
 const CHAVE_ABERTO = 'cvexplorer:previewAberto';
 const CHAVE_MUDO = 'cvexplorer:previaMudo';
+const CHAVE_MAXIMIZADA = 'cvexplorer:previewMaximizada';
+const CHAVE_LARGURA = 'cvexplorer:previewLargura';
+const CHAVE_PREFERENCIAS_3D = 'cvexplorer:previa3d';
 
 function mudoAtual() {
   try {
@@ -50,7 +60,6 @@ function mudoAtual() {
 export function alternar(forcar) {
   const abrir = forcar === undefined ? painel.hidden : Boolean(forcar);
   painel.hidden = !abrir;
-  divisor.hidden = !abrir;
   document.getElementById('btn-preview')?.classList.toggle('ativo', abrir);
 
   try {
@@ -59,12 +68,63 @@ export function alternar(forcar) {
     // sem localStorage: só não persiste
   }
 
+  // Ao abrir com algo para mostrar o inspetor já vem maximizado (preferência do ⤢).
+  if (!abrir) definirMaximizada(false);
+  else if (prefereMaximizada() && temConteudo) definirMaximizada(true);
+
+  divisor.hidden = !abrir || maximizada;
   document.dispatchEvent(new CustomEvent('layout'));
   return abrir;
 }
 
 export function estaAberto() {
   return !painel.hidden;
+}
+
+/**
+ * O inspetor maximizado cobre a janela abaixo da barra de título, como uma janela
+ * maximizada. Sem conteúdo ele não cobre a pasta: volta ao painel lateral e a
+ * preferência continua guardada para a próxima seleção.
+ */
+function prefereMaximizada() {
+  try {
+    return localStorage.getItem(CHAVE_MAXIMIZADA) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function atualizarBotaoMaximizada() {
+  if (!maxBtn) return;
+  maxBtn.textContent = maximizada ? '⤡' : '⤢';
+  maxBtn.title = maximizada ? t('preview.restaurarPainel') : t('preview.maximizar');
+  maxBtn.classList.toggle('ativo', maximizada);
+}
+
+function definirMaximizada(valor, { persistir = false, redesenhar = true } = {}) {
+  if (persistir) {
+    try {
+      localStorage.setItem(CHAVE_MAXIMIZADA, valor ? '1' : '0');
+    } catch {
+      // sem localStorage: vale só nesta sessão
+    }
+  }
+
+  if (maximizada === valor) {
+    atualizarBotaoMaximizada();
+    return;
+  }
+
+  maximizada = valor;
+  painel.classList.toggle('maximizada', maximizada);
+  divisor.hidden = painel.hidden || maximizada;
+  atualizarBotaoMaximizada();
+  document.dispatchEvent(new CustomEvent('layout'));
+
+  // O tile muda de tamanho junto com o painel (512 no lateral, 1024 maximizado).
+  if (redesenhar && !painel.hidden && modoTile && deteccaoAtual) {
+    mostrarTile(++selecaoToken, { manterImagem: true });
+  }
 }
 
 /**
@@ -125,9 +185,15 @@ function atualizarBotaoTile() {
   tileBtn.title = modoTile ? t('preview.tileVoltar') : t('preview.tileDica');
 }
 
-/** Desenha o tile (shaderball) do material no corpo do inspetor. */
-async function mostrarTile(token) {
-  corpoEl.replaceChildren(spinner());
+/**
+ * Desenha o tile (shaderball) do material no corpo do inspetor. Maximizado o desenho
+ * vai para 1024 px (o dobro do painel lateral); com `manterImagem` o tile que já está
+ * na tela só é trocado quando o novo fica pronto.
+ */
+async function mostrarTile(token, { manterImagem = false } = {}) {
+  if (!manterImagem || !corpoEl.querySelector('img.preview-tile')) {
+    corpoEl.replaceChildren(spinner());
+  }
   try {
     // EXR/TIF/TX são convertidos pelo host aqui, em paralelo.
     await materiais.garantirUrls(deteccaoAtual.material);
@@ -138,7 +204,7 @@ async function mostrarTile(token) {
 
     const blob = await material3d.renderizarMiniatura(
       {
-        lado: 512,
+        lado: maximizada ? 1024 : 512,
         ladoTextura: 1024,
         slots,
         hdri: deteccaoAtual.hdri,
@@ -199,6 +265,12 @@ function cobreMaterial(items, material) {
   return items.length > 1 && items.every((i) => arquivos.has(String(i.Caminho ?? i.caminho).toLowerCase()));
 }
 
+/** A seleção são todos os quadros de uma sequência (a telha da visão combinada)? */
+function cobreSequencia(items, sequencia) {
+  const arquivos = new Set((sequencia.arquivos ?? []).map((a) => a.toLowerCase()));
+  return items.length > 1 && items.every((i) => arquivos.has(String(i.Caminho ?? i.caminho).toLowerCase()));
+}
+
 /** Mostra o material selecionado por inteiro: o tile já aberto, com o botão para a imagem. */
 async function mostrarMaterial(deteccao, items, token) {
   const material = deteccao.material;
@@ -233,9 +305,60 @@ async function mostrarMaterial(deteccao, items, token) {
   await preencherMeta(item, material.principal, fmt.extensao(material.principal));
 }
 
+/**
+ * Sequência de imagens (telha da visão combinada): mostra o primeiro quadro e a faixa
+ * de quadros na ficha, como se fosse um arquivo só.
+ */
+async function mostrarSequencia(sequencia, items, token) {
+  const primeiro = sequencia.principal;
+  const nome = materiais.nomeDaSequencia(sequencia);
+  const caminho = `${fmt.pastaDe(primeiro)}\\${nome}`;
+
+  fecharJogador();
+  corpoEl.classList.remove('com-player');
+  corpoEl.replaceChildren();
+  metaEl.replaceChildren();
+  limparMaterial();
+
+  nomeEl.textContent = nome;
+  nomeEl.title = caminho;
+  imagemAtual = { caminho: primeiro, nome };
+
+  await mostrarImagem(primeiro, nome);
+  if (token !== selecaoToken) return;
+
+  const modificado = items
+    .map((i) => i.Modificado ?? i.modificado)
+    .filter(Boolean)
+    .sort()
+    .pop();
+
+  const item = {
+    Nome: nome,
+    Pasta: false,
+    Tamanho: items.reduce((soma, i) => soma + (i.Tamanho ?? i.tamanho ?? 0), 0),
+    Modificado: modificado,
+  };
+
+  await preencherMeta(item, caminho, fmt.extensao(nome), [
+    [
+      t('preview.faixaQuadros'),
+      t('preview.quadrosValor', { faixa: faixaDaSequencia(sequencia), n: sequencia.quadros }),
+    ],
+  ]);
+}
+
+/** Faixa de quadros como aparece no nome: `0001–0010`. */
+function faixaDaSequencia(sequencia) {
+  const primeiro = String(sequencia.primeiro).padStart(sequencia.digitos, '0');
+  const ultimo = String(sequencia.ultimo).padStart(sequencia.digitos, '0');
+  return primeiro === ultimo ? primeiro : `${primeiro}–${ultimo}`;
+}
+
 /** Estado vazio: nada selecionado (o painel continua visível). */
 export function limpar() {
   selecaoToken++;
+  temConteudo = false;
   fecharJogador();
   corpoEl.classList.remove('com-player');
   nomeEl.textContent = '';
@@ -243,23 +366,37 @@ export function limpar() {
   corpoEl.replaceChildren(placeholder(t('preview.selecione')));
   metaEl.replaceChildren();
   limparMaterial();
+  definirMaximizada(false);
 }
 
 export async function mostrar(items) {
   selecaoToken++;
   const token = selecaoToken;
 
+  temConteudo = items.length > 0;
+  if (temConteudo && !painel.hidden && prefereMaximizada()) {
+    // O conteúdo ainda vai ser trocado: quem desenha é o fluxo desta seleção.
+    definirMaximizada(true, { redesenhar: false });
+  }
+
   if (items.length !== 1) {
     limparMaterial();
     if (items.length > 1) {
       // Vários itens: se são as texturas de um mesmo material (telha combinada),
-      // o inspetor mostra o tile; senão cai no aviso de seleção múltipla.
-      const deteccao = await call('mat.detectar', { caminho: items[0].Caminho ?? items[0].caminho })
-        .catch(() => null);
+      // o inspetor mostra o tile; se são os quadros de uma sequência, mostra o
+      // primeiro quadro; senão cai no aviso de seleção múltipla.
+      const caminho = items[0].Caminho ?? items[0].caminho;
+      const deteccao = await call('mat.detectar', { caminho }).catch(() => null);
       if (token !== selecaoToken) return;
 
       if (deteccao?.material && cobreMaterial(items, deteccao.material)) {
         await mostrarMaterial(deteccao, items, token);
+        return;
+      }
+
+      const sequencia = materiais.sequenciaDoCaminho(caminho);
+      if (sequencia && cobreSequencia(items, sequencia)) {
+        await mostrarSequencia(sequencia, items, token);
         return;
       }
 
@@ -727,7 +864,7 @@ function rotuloTipoPreview(item, ext) {
   return ext ? ext.toUpperCase() : '—';
 }
 
-async function preencherMeta(item, caminho, ext) {
+async function preencherMeta(item, caminho, ext, extras = []) {
   const linhas = [];
   const tamanho = item.Tamanho ?? item.tamanho;
   const modificado = item.Modificado ?? item.modificado;
@@ -742,6 +879,7 @@ async function preencherMeta(item, caminho, ext) {
   if (criado) linhas.push([t('coluna.criado'), fmt.data(criado)]);
 
   linhas.push([t('preview.tipo'), rotuloTipoPreview(item, ext)]);
+  linhas.push(...extras);
 
   if (fmt.ehVideo(caminho)) {
     try {
@@ -787,10 +925,71 @@ async function preencherMeta(item, caminho, ext) {
   }
 }
 
+/**
+ * Volta os ajustes da prévia ao padrão: repetição, relevo, exposição/HDRI da prévia
+ * 3D, HDRI/exposição do shaderball (gravados nas configurações do host) e a largura
+ * do painel. O inspetor não muda de tamanho (maximizado/painel).
+ */
+async function resetarAjustes() {
+  repeticaoTextura.restaurar();
+  deslocamentoTextura.restaurar();
+
+  try {
+    localStorage.removeItem(CHAVE_PREFERENCIAS_3D);
+    localStorage.removeItem(CHAVE_LARGURA);
+  } catch {
+    // sem localStorage: nada a limpar
+  }
+
+  aplicarLargura(LARGURA_PADRAO);
+
+  // O tile dos materiais usa o HDRI e a exposição guardados no host: zera os dois
+  // (só grava se havia algo diferente do padrão, para não reescrever o config à toa).
+  try {
+    const config = await call('settings.get');
+    if (config && (config.MatHdri || config.MatExposicao)) {
+      await call('settings.save', { ...config, MatHdri: '', MatExposicao: 0 });
+    }
+  } catch {
+    // sem host: os ajustes locais já voltaram ao padrão
+  }
+
+  atualizarRepeticaoUi();
+  if (deteccaoAtual && modoTile) {
+    mostrarTile(++selecaoToken);
+  }
+
+  ui.toast(t('preview.resetado'), 'ok', 2600);
+}
+
 export function iniciarPreview() {
   document.getElementById('preview-fechar').addEventListener('click', () => alternar(false));
   document.getElementById('btn-preview').addEventListener('click', () => alternar());
   tileBtn?.addEventListener('click', () => alternarTile());
+  resetBtn?.addEventListener('click', () => resetarAjustes());
+
+  // Maximizar/restaurar o inspetor (o estado fica guardado para a próxima abertura).
+  maxBtn?.addEventListener('click', () => {
+    const alvo = !maximizada;
+    if (alvo && painel.hidden) alternar(true);
+    definirMaximizada(alvo, { persistir: true });
+  });
+
+  // Duplo clique no conteúdo também maximiza/restaura, como numa janela (nos
+  // controles do player e dos sliders o duplo clique é deles).
+  corpoEl.addEventListener('dblclick', (evento) => {
+    if (!temConteudo || evento.target.closest('button, input, select, label')) return;
+    definirMaximizada(!maximizada, { persistir: true });
+  });
+
+  // Esc sai do maximizado antes de qualquer outra coisa (com o painel normal a tecla
+  // continua indo para o explorador, que limpa a seleção).
+  document.addEventListener('keydown', (evento) => {
+    if (evento.key !== 'Escape' || !maximizada) return;
+    if (document.getElementById('modal-raiz')?.firstElementChild) return;
+    evento.stopPropagation();
+    definirMaximizada(false, { persistir: true });
+  }, true);
 
   // Reprojeta a textura do shaderball: o tile é redesenhado com o novo tiling.
   repeticao?.addEventListener('input', () => {
@@ -837,7 +1036,7 @@ function aplicarLargura(valor) {
 
 function iniciarDivisor() {
   try {
-    const salva = Number(localStorage.getItem('cvexplorer:previewLargura'));
+    const salva = Number(localStorage.getItem(CHAVE_LARGURA));
     if (Number.isFinite(salva) && salva > 0) {
       aplicarLargura(salva);
     }
@@ -872,7 +1071,7 @@ function iniciarDivisor() {
       document.body.classList.remove('redimensionando-preview');
       try { divisor.releasePointerCapture(evento.pointerId); } catch { /* ja liberado */ }
       if (arrastou) {
-        localStorage.setItem('cvexplorer:previewLargura', String(Math.round(atual)));
+        localStorage.setItem(CHAVE_LARGURA, String(Math.round(atual)));
         document.dispatchEvent(new CustomEvent('layout'));
       }
     };
@@ -883,7 +1082,7 @@ function iniciarDivisor() {
   });
 
   divisor.addEventListener('dblclick', () => {
-    localStorage.setItem('cvexplorer:previewLargura', String(LARGURA_PADRAO));
+    localStorage.setItem(CHAVE_LARGURA, String(LARGURA_PADRAO));
     aplicarLargura(LARGURA_PADRAO);
   });
 }

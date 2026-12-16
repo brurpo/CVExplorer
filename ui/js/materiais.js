@@ -6,12 +6,16 @@ import { call } from './bridge.js';
  * O host diz quais texturas da pasta formam cada material e se a miniatura já está no
  * cache da pasta; as que faltam são desenhadas em Web Workers (um shaderball PBR com
  * o HDRI pré-cozido em níveis de rugosidade) e gravadas de volta na pasta pelo host.
+ *
+ * O host manda também as sequências de imagens da pasta (render, EXR de composição):
+ * na visão combinada cada uma vira uma telha só, como se fosse um arquivo.
  */
 
 const estado = {
   pasta: null,
   assinatura: null,
   grupos: [],
+  sequencias: [],
   hdri: null,
   exposicao: 0,
 };
@@ -44,6 +48,20 @@ export function grupoDoCaminho(caminho) {
   return estado.grupos.find((g) => g.arquivos.some((a) => a.toLowerCase() === alvo)) ?? null;
 }
 
+/** Sequência de imagens da pasta a que o caminho pertence (visão combinada). */
+export function sequenciaDoCaminho(caminho) {
+  const alvo = (caminho ?? '').toLowerCase();
+  return estado.sequencias.find((s) => s.arquivos.some((a) => a.toLowerCase() === alvo)) ?? null;
+}
+
+/** Nome da telha da sequência, com a faixa de quadros: `shot_0001-0010.exr`. */
+export function nomeDaSequencia(sequencia) {
+  const primeiro = String(sequencia.primeiro).padStart(sequencia.digitos, '0');
+  const ultimo = String(sequencia.ultimo).padStart(sequencia.digitos, '0');
+  const faixa = primeiro === ultimo ? primeiro : `${primeiro}-${ultimo}`;
+  return `${sequencia.prefixo ?? sequencia.nome}${faixa}${sequencia.extensao}`;
+}
+
 /** Pede ao host o agrupamento da pasta e guarda o resultado. */
 export async function carregar(pasta, assinatura) {
   const resposta = await call('mat.pasta', { pasta });
@@ -55,6 +73,10 @@ export async function carregar(pasta, assinatura) {
     ...g,
     arquivos: g.arquivos ?? [],
     slots: g.slots ?? [],
+  }));
+  estado.sequencias = (resposta?.sequencias ?? []).map((s) => ({
+    ...s,
+    arquivos: s.arquivos ?? [],
   }));
 
   // Listagem nova: os arquivos podem ter mudado, então as URLs de conversão antigas
@@ -102,6 +124,7 @@ export function limpar() {
   estado.pasta = null;
   estado.assinatura = null;
   estado.grupos = [];
+  estado.sequencias = [];
 }
 
 // ---- conversão sob demanda ---------------------------------------------------
@@ -163,7 +186,10 @@ function preConverter() {
   bombearConversao();
 }
 
-/** Monta a lista da grade: um item por material + o que sobrou de arquivo comum. */
+/**
+ * Monta a lista da grade: um item por material, um por sequência de imagens e o que
+ * sobrou de arquivo comum.
+ */
 export function combinar(itens, ordenar) {
   const consumidos = new Set();
   const materiais = [];
@@ -181,12 +207,52 @@ export function combinar(itens, ordenar) {
     });
   }
 
+  const porCaminho = new Map(itens.map((i) => [String(i.Caminho ?? i.caminho).toLowerCase(), i]));
+  const sequencias = [];
+
+  for (const sequencia of estado.sequencias) {
+    // Um quadro que já é mapa de material não pode virar "sequência de um arquivo":
+    // nesse caso a sequência inteira sai da visão combinada.
+    if (sequencia.arquivos.some((arquivo) => consumidos.has(arquivo.toLowerCase()))) {
+      continue;
+    }
+
+    for (const arquivo of sequencia.arquivos) consumidos.add(arquivo.toLowerCase());
+
+    const base = porCaminho.get(sequencia.principal.toLowerCase()) ?? {
+      Caminho: sequencia.principal,
+      Nome: sequencia.principal.split(/[\\/]/).pop(),
+      Pasta: false,
+      Tamanho: 0,
+      Modificado: null,
+    };
+
+    const modificado = sequencia.arquivos
+      .map((arquivo) => {
+        const item = porCaminho.get(arquivo.toLowerCase());
+        return item?.Modificado ?? item?.modificado ?? null;
+      })
+      .filter(Boolean)
+      .sort()
+      .pop() ?? null;
+
+    sequencias.push({
+      __sequencia: sequencia,
+      __base: base,
+      Caminho: base.Caminho ?? base.caminho ?? sequencia.principal,
+      Nome: nomeDaSequencia(sequencia),
+      Pasta: false,
+      Tamanho: sequencia.bytes ?? 0,
+      Modificado: modificado,
+    });
+  }
+
   const soltos = itens.filter((item) => {
     const caminho = item.Caminho ?? item.caminho;
     return !consumidos.has((caminho ?? '').toLowerCase());
   });
 
-  return [...soltos, ...materiais].sort(ordenar);
+  return [...soltos, ...materiais, ...sequencias].sort(ordenar);
 }
 
 // ---- miniaturas ------------------------------------------------------------

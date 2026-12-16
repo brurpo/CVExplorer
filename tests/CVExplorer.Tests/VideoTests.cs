@@ -647,6 +647,44 @@ public sealed class SequenciaDeImagensTests : IDisposable
     }
 
     [Fact]
+    public void ListarAgrupaTodasAsSequenciasDaPastaEPulaOQueFoiIgnorado()
+    {
+        Criar("shot_0001.png");
+        Criar("shot_0002.png");
+        Criar("shot_0003.png");
+        var ultimo = Criar("shot_0010.png");
+        Criar("plano_001.exr");
+        Criar("plano_002.exr");
+        Criar("plano_003.exr");
+        Criar("brick_0001_albedo.png");
+        Criar("capa.png");
+
+        // Um quadro do "shot" virou mapa de material: fica de fora da contagem.
+        var sequencias = ImageSequence.Listar(_pasta, new[] { ultimo });
+
+        Assert.Equal(2, sequencias.Count);
+
+        var shot = sequencias.Single(s => s.NomeBase == "shot");
+        Assert.Equal("shot_", shot.Prefixo);
+        Assert.Equal(".png", shot.Extensao);
+        Assert.Equal(3, shot.Quadros);
+        Assert.Equal(1, shot.Primeiro);
+        Assert.Equal(3, shot.Ultimo);
+        Assert.False(shot.ComFalhas);
+
+        var plano = sequencias.Single(s => s.NomeBase == "plano");
+        Assert.Equal("plano_", plano.Prefixo);
+        Assert.Equal(".exr", plano.Extensao);
+        Assert.Equal(3, plano.Quadros);
+
+        // Ignorando todos os quadros do "shot" sobra so o "plano".
+        var semShot = ImageSequence.Listar(_pasta, new[] { ultimo }
+            .Concat(Directory.EnumerateFiles(_pasta, "shot_*.png")));
+        Assert.Single(semShot);
+        Assert.Equal("plano", semShot[0].NomeBase);
+    }
+
+    [Fact]
     public void MenosDeTresQuadrosNaoEhSequencia()
     {
         Criar("render_01.exr");

@@ -33,3 +33,13 @@ export function salvar(valor) {
   }
   return numero;
 }
+
+/** Volta ao valor padrao apagando a preferencia guardada. */
+export function restaurar() {
+  try {
+    localStorage.removeItem(CHAVE);
+  } catch {
+    // sem localStorage: o padrao ja vale
+  }
+  return PADRAO;
+}

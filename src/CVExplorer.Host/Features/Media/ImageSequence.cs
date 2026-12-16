@@ -20,6 +20,9 @@ public sealed partial class ImageSequence
 
     public string Pasta { get; init; } = string.Empty;
 
+    /// <summary>Prefixo como esta no disco, com os separadores (ex.: "shot_").</summary>
+    public string Prefixo { get; init; } = string.Empty;
+
     /// <summary>Prefixo sem a numeracao, ja limpo de separadores no fim (ex.: "shot").</summary>
     public string NomeBase { get; init; } = string.Empty;
 
@@ -125,6 +128,7 @@ public sealed partial class ImageSequence
         return new ImageSequence
         {
             Pasta = pasta,
+            Prefixo = prefixo,
             NomeBase = LimparPrefixo(prefixo),
             Extensao = extensao.ToLowerInvariant(),
             Digitos = digitos,
@@ -134,6 +138,102 @@ public sealed partial class ImageSequence
             Bytes = quadros.Sum(q => q.Bytes),
             Arquivos = quadros.Select(q => q.Caminho).ToList(),
         };
+    }
+
+    /// <summary>
+    /// Todas as sequencias da pasta de uma vez, na ordem do nome do primeiro quadro.
+    /// Enumera o diretorio uma unica vez (Detectar faz uma varredura por arquivo) e
+    /// aceita caminhos a ignorar — os mapas que ja viraram material na visao combinada.
+    /// </summary>
+    public static IReadOnlyList<ImageSequence> Listar(string pasta, IEnumerable<string>? ignorar = null)
+    {
+        if (string.IsNullOrWhiteSpace(pasta) || !Directory.Exists(pasta))
+        {
+            return [];
+        }
+
+        var ignorados = ignorar is null ? null : new HashSet<string>(ignorar, StringComparer.OrdinalIgnoreCase);
+        var grupos = new Dictionary<string, List<(int Numero, string Caminho, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
+        var cabecalhos = new Dictionary<string, (string Prefixo, string Extensao, int Digitos)>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            foreach (var arquivo in Directory.EnumerateFiles(pasta))
+            {
+                if (ignorados?.Contains(arquivo) == true || !EhExtensaoDeImagem(arquivo))
+                {
+                    continue;
+                }
+
+                var encontrado = Padrao().Match(Path.GetFileName(arquivo));
+                if (!encontrado.Success)
+                {
+                    continue;
+                }
+
+                var prefixo = encontrado.Groups["prefixo"].Value;
+                var numeroTexto = encontrado.Groups["numero"].Value;
+                var extensao = encontrado.Groups["ext"].Value.ToLowerInvariant();
+                if (!int.TryParse(numeroTexto, NumberStyles.None, CultureInfo.InvariantCulture, out var numero))
+                {
+                    continue;
+                }
+
+                var chave = $"{prefixo.ToLowerInvariant()}|{extensao}|{numeroTexto.Length}";
+                if (!grupos.TryGetValue(chave, out var quadros))
+                {
+                    quadros = [];
+                    grupos[chave] = quadros;
+                    cabecalhos[chave] = (prefixo, extensao, numeroTexto.Length);
+                }
+
+                long tamanho = 0;
+                try
+                {
+                    tamanho = new FileInfo(arquivo).Length;
+                }
+                catch
+                {
+                    // arquivo em uso/rede caiu: entra na lista mesmo sem tamanho
+                }
+
+                quadros.Add((numero, arquivo, tamanho));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao listar sequencias em {pasta}", ex);
+            return [];
+        }
+
+        var saida = new List<ImageSequence>();
+        foreach (var (chave, quadros) in grupos)
+        {
+            if (quadros.Count < MinimoQuadros)
+            {
+                continue;
+            }
+
+            quadros.Sort((a, b) => a.Numero.CompareTo(b.Numero));
+            var (prefixo, extensao, digitos) = cabecalhos[chave];
+
+            saida.Add(new ImageSequence
+            {
+                Pasta = pasta,
+                Prefixo = prefixo,
+                NomeBase = LimparPrefixo(prefixo),
+                Extensao = extensao,
+                Digitos = digitos,
+                Primeiro = quadros[0].Numero,
+                Ultimo = quadros[^1].Numero,
+                Quadros = quadros.Count,
+                Bytes = quadros.Sum(q => q.Bytes),
+                Arquivos = quadros.Select(q => q.Caminho).ToList(),
+            });
+        }
+
+        saida.Sort((a, b) => string.CompareOrdinal(a.Arquivos[0], b.Arquivos[0]));
+        return saida;
     }
 
     /// <summary>

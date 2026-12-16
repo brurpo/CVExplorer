@@ -60,6 +60,8 @@ public sealed class SettingsStore
             c.Favoritos = settings.Favoritos;
             c.PerfilVideoPadrao = settings.PerfilVideoPadrao;
             c.ParalelismoBusca = Math.Clamp(settings.ParalelismoBusca, 1, 32);
+            c.MatHdri = string.IsNullOrWhiteSpace(settings.MatHdri) ? null : settings.MatHdri;
+            c.MatExposicao = settings.MatExposicao;
             c.VerificarAtualizacoes = settings.VerificarAtualizacoes;
             c.CanalAtualizacao = settings.CanalAtualizacao;
             c.Janela = settings.Janela ?? new WindowBounds();

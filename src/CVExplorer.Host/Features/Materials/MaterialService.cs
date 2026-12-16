@@ -55,8 +55,9 @@ public sealed class MaterialService
 
         var hdri = await PrepararHdriAsync(ct).ConfigureAwait(false);
         var grupos = new List<object>();
+        var materiais = LerGrupos(pasta);
 
-        foreach (var grupo in LerGrupos(pasta))
+        foreach (var grupo in materiais)
         {
             var chave = CalcularChave(grupo, hdri.Identidade);
             var cache = CaminhoCache(pasta, grupo.Chave);
@@ -74,15 +75,40 @@ public sealed class MaterialService
             });
         }
 
+        // Sequencias de imagens (render, EXR de composicao): na visao combinada viram uma
+        // telha so, como se fossem um arquivo. Os mapas que ja sao material ficam de fora.
+        var mapas = materiais.SelectMany(g => g.Arquivos).Select(a => a.Caminho);
+        var sequencias = ImageSequence.Listar(pasta, mapas)
+            .Select(s => new
+            {
+                id = ChaveDaSequencia(s),
+                prefixo = s.Prefixo,
+                nome = s.NomeBase,
+                principal = s.Arquivos[0],
+                arquivos = s.Arquivos,
+                primeiro = s.Primeiro,
+                ultimo = s.Ultimo,
+                quadros = s.Quadros,
+                digitos = s.Digitos,
+                extensao = s.Extensao,
+                bytes = s.Bytes,
+            })
+            .ToArray();
+
         return new
         {
             ok = true,
             grupos,
+            sequencias,
             hdri = hdri.Dto,
             exposicao = _settings.MatExposicao,
             versao = VersaoPipeline,
         };
     }
+
+    /// <summary>Identidade da sequencia na pasta: prefixo + numeracao + extensao + primeiro.</summary>
+    private static string ChaveDaSequencia(ImageSequence sequencia) =>
+        IdCache($"{sequencia.NomeBase}|{sequencia.Digitos}|{sequencia.Extensao}|{sequencia.Primeiro}");
 
     public async Task<object> DetectarAsync(string caminho, CancellationToken ct)
     {

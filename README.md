@@ -138,7 +138,7 @@ No estilo do Explorer, sem lista de projetos:
   `{QUADRO}` é substituído pelos nomes informados (ex.: `CHAMADA 01`, `CHAMADA 02`).
 
 ### Explorador
-- **Três visões** no botão da barra (o ícone é o da visão atual): **lista**, **miniaturas** e **combinada**. A combinada junta as texturas de cada material num único quadro com o shaderball. Todas virtualizadas (pastas com milhares de itens continuam fluidas).
+- **Três visões** no botão da barra (o ícone é o da visão atual): **lista**, **miniaturas** e **combinada**. A combinada junta as texturas de cada material num único quadro com o shaderball e agrupa cada sequência de imagens numa telha só, com a faixa de quadros no nome. Todas virtualizadas (pastas com milhares de itens continuam fluidas).
 - **Barra de título própria**: a moldura do Windows sai de cena e entra uma faixa fina (30 px) com o
   logo, o nome do app e minimizar/maximizar/fechar. Arrasta pela faixa, duplo clique maximiza.
 - **Encaixe do Windows (Aero Snap)**: mesmo sem moldura nativa, a janela devolve `WS_THICKFRAME` nos
@@ -474,6 +474,21 @@ shaderball ali mesmo, no tamanho do painel, sem abrir a prévia. Selecionar a te
 visão combinada já abre o painel no tile, com o botão para voltar à imagem. O botão da barra
 também mudou: a visão combinada ganhou um ícone próprio (esfera com pé), distinto da grade.
 
+**Sequências de imagens na visão combinada.** Os quadros de uma sequência (render, EXR de
+composição, DPX…) viram **uma telha só**, como se fossem um arquivo: o nome mostra a faixa
+(`shot_0001-0010.exr`), a miniatura é a do primeiro quadro e selecionar a telha seleciona todos
+os quadros — copiar, apagar e **Converter sequência** agem sobre eles. A ficha do inspetor ganha
+a linha `Quadros` com a faixa e a contagem. Os arquivos que já são mapa de material ficam de fora
+do agrupamento (o host manda as sequências junto de `mat.pasta`, em `ImageSequence.Listar`).
+
+**Inspetor maximizado e "Redefinir".** O painel da direita abre **maximizado** — cobre a janela
+abaixo da barra de título, como uma janela maximizada — sempre que há algo para mostrar; o botão
+⤢/⤡ (ou duplo clique na prévia, ou Esc) alterna entre maximizado e painel lateral, e a escolha
+fica guardada (`cvexplorer:previewMaximizada`). Maximizado, o shaderball é desenhado em 1024 px
+em vez de 512. Sem seleção o painel não cobre a pasta. O botão ↺ zera os ajustes da prévia:
+repetição, relevo, exposição/HDRI da prévia 3D, HDRI/exposição do shaderball (`MatHdri` e
+`MatExposicao` nas configurações do host) e a largura do painel.
+
 **Slider "Repetir" (tiling).** Com o tile na tela — no inspetor e na prévia do espaço — aparece
 o slider **Repetir** (1× a 16×), que multiplica o UV de todos os mapas do material (albedo,
 normal, rugosidade, AO, deslocamento…): serve para ver um detalhe pequeno repetido na peça sem
@@ -692,7 +707,9 @@ canal alpha com os mesmos níveis da origem.
 
 Botão direito em qualquer quadro de uma sequência (PNG, JPG, TIF, EXR, DPX, TGA, BMP, HDR) →
 **Converter sequência (N quadros)…**. O app reconhece os irmãos por *prefixo + numeração + extensão*
-(mínimo de 3 quadros) e mostra quantos são, a faixa e o total em disco.
+(mínimo de 3 quadros) e mostra quantos são, a faixa e o total em disco. Na visão **combinada** a
+sequência inteira já aparece como uma telha só (com a faixa no nome) e o mesmo comando sai do
+botão direito nela.
 
 - **Furos na numeração não truncam o vídeo.** A entrada é uma lista do demuxer
   `concat` (`file '…'` + `duration 1/fps`), não o padrão `%04d` do image2 — que para no primeiro
