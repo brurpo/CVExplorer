@@ -481,13 +481,22 @@ os quadros — copiar, apagar e **Converter sequência** agem sobre eles. A fich
 a linha `Quadros` com a faixa e a contagem. Os arquivos que já são mapa de material ficam de fora
 do agrupamento (o host manda as sequências junto de `mat.pasta`, em `ImageSequence.Listar`).
 
-**Inspetor maximizado e "Redefinir".** O painel da direita abre **maximizado** — cobre a janela
-abaixo da barra de título, como uma janela maximizada — sempre que há algo para mostrar; o botão
-⤢/⤡ (ou duplo clique na prévia, ou Esc) alterna entre maximizado e painel lateral, e a escolha
-fica guardada (`cvexplorer:previewMaximizada`). Maximizado, o shaderball é desenhado em 1024 px
-em vez de 512. Sem seleção o painel não cobre a pasta. O botão ↺ zera os ajustes da prévia:
-repetição, relevo, exposição/HDRI da prévia 3D, HDRI/exposição do shaderball (`MatHdri` e
-`MatExposicao` nas configurações do host) e a largura do painel.
+**"Redefinir" nos dois lugares.** O botão ↺ do inspetor lateral e o **Redefinir** da barra da
+prévia do espaço fazem a mesma coisa: repetição em 1×, relevo em 8 %, exposição em 0 EV, ambiente
+padrão, um HDRI carregado à mão sai de cena e o HDRI/exposição do shaderball guardados no host
+(`MatHdri` e `MatExposicao`) voltam ao padrão; no inspetor a largura do painel também volta
+(320 px). Os valores moram num lugar só (`ajustesPrevia.js`), então os dois botões limpam as
+mesmas preferências.
+
+**Inspetor lateral maximizado (opcional).** O painel da direita abre **lateral**, como sempre; o
+botão ⤢ (ou duplo clique na prévia, ou Esc) alterna para maximizado — o painel cobre a janela
+abaixo da barra de título — e a escolha fica guardada (`cvexplorer:inspetorMaximizado`). Maximizado
+o shaderball é desenhado em 1024 px em vez de 512, e sem seleção o painel não cobre a pasta.
+
+**A prévia do espaço abre maximizada.** A janela da barra de espaço nasce com o `WindowState`
+maximizado (o tamanho de 900×640 continua sendo o de restaurar); o ⤡ da barra de título devolve
+a janela ao tamanho pedido. O ícone de maximizar da barra própria já nasce no estado certo
+(`janelaMaximizada` em `app.info`).
 
 **Slider "Repetir" (tiling).** Com o tile na tela — no inspetor e na prévia do espaço — aparece
 o slider **Repetir** (1× a 16×), que multiplica o UV de todos os mapas do material (albedo,

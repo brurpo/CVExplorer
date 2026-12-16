@@ -135,9 +135,10 @@ public sealed class AppHost
         IReadOnlyList<string>? abasExtras = null,
         Point? posicao = null,
         string? previa = null,
-        Size? tamanho = null)
+        Size? tamanho = null,
+        bool maximizada = false)
     {
-        var janela = new Janela(this, primaria, caminho, relatorio, previa, posicao, tamanho);
+        var janela = new Janela(this, primaria, caminho, relatorio, previa, posicao, tamanho, maximizada);
         if (abasExtras is { Count: > 0 })
         {
             janela.AbasIniciais.AddRange(abasExtras);

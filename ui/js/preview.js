@@ -8,6 +8,7 @@ import * as materiais from './materiais.js';
 import * as material3d from './material3d.js';
 import * as repeticaoTextura from './repeticaoTextura.js';
 import * as deslocamentoTextura from './deslocamentoTextura.js';
+import * as ajustesPrevia from './ajustesPrevia.js';
 
 const painel = document.getElementById('preview');
 const divisor = document.getElementById('divisor-preview');
@@ -40,9 +41,9 @@ const LARGURA_PADRAO = 320;
 const LARGURA_MINIMA = 240;
 const CHAVE_ABERTO = 'cvexplorer:previewAberto';
 const CHAVE_MUDO = 'cvexplorer:previaMudo';
-const CHAVE_MAXIMIZADA = 'cvexplorer:previewMaximizada';
-const CHAVE_LARGURA = 'cvexplorer:previewLargura';
-const CHAVE_PREFERENCIAS_3D = 'cvexplorer:previa3d';
+// Chave nova: a versão anterior guardava o maximizado do painel lateral aqui mesmo e
+// deixava o inspetor cobrindo a pasta; com outro nome o valor antigo é ignorado.
+const CHAVE_MAXIMIZADA = 'cvexplorer:inspetorMaximizado';
 
 function mudoAtual() {
   try {
@@ -83,14 +84,14 @@ export function estaAberto() {
 
 /**
  * O inspetor maximizado cobre a janela abaixo da barra de título, como uma janela
- * maximizada. Sem conteúdo ele não cobre a pasta: volta ao painel lateral e a
- * preferência continua guardada para a próxima seleção.
+ * maximizada. É opcional (botão ⤢): o painel lateral é o estado normal e o que a
+ * preferência guarda é se o usuário deixou o ⤢ ligado.
  */
 function prefereMaximizada() {
   try {
-    return localStorage.getItem(CHAVE_MAXIMIZADA) !== '0';
+    return localStorage.getItem(CHAVE_MAXIMIZADA) === '1';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -931,28 +932,8 @@ async function preencherMeta(item, caminho, ext, extras = []) {
  * do painel. O inspetor não muda de tamanho (maximizado/painel).
  */
 async function resetarAjustes() {
-  repeticaoTextura.restaurar();
-  deslocamentoTextura.restaurar();
-
-  try {
-    localStorage.removeItem(CHAVE_PREFERENCIAS_3D);
-    localStorage.removeItem(CHAVE_LARGURA);
-  } catch {
-    // sem localStorage: nada a limpar
-  }
-
+  await ajustesPrevia.restaurar();
   aplicarLargura(LARGURA_PADRAO);
-
-  // O tile dos materiais usa o HDRI e a exposição guardados no host: zera os dois
-  // (só grava se havia algo diferente do padrão, para não reescrever o config à toa).
-  try {
-    const config = await call('settings.get');
-    if (config && (config.MatHdri || config.MatExposicao)) {
-      await call('settings.save', { ...config, MatHdri: '', MatExposicao: 0 });
-    }
-  } catch {
-    // sem host: os ajustes locais já voltaram ao padrão
-  }
 
   atualizarRepeticaoUi();
   if (deteccaoAtual && modoTile) {
@@ -1036,7 +1017,7 @@ function aplicarLargura(valor) {
 
 function iniciarDivisor() {
   try {
-    const salva = Number(localStorage.getItem(CHAVE_LARGURA));
+    const salva = Number(localStorage.getItem(ajustesPrevia.CHAVE_LARGURA));
     if (Number.isFinite(salva) && salva > 0) {
       aplicarLargura(salva);
     }
@@ -1071,7 +1052,7 @@ function iniciarDivisor() {
       document.body.classList.remove('redimensionando-preview');
       try { divisor.releasePointerCapture(evento.pointerId); } catch { /* ja liberado */ }
       if (arrastou) {
-        localStorage.setItem(CHAVE_LARGURA, String(Math.round(atual)));
+        localStorage.setItem(ajustesPrevia.CHAVE_LARGURA, String(Math.round(atual)));
         document.dispatchEvent(new CustomEvent('layout'));
       }
     };
@@ -1082,7 +1063,7 @@ function iniciarDivisor() {
   });
 
   divisor.addEventListener('dblclick', () => {
-    localStorage.setItem(CHAVE_LARGURA, String(LARGURA_PADRAO));
+    localStorage.setItem(ajustesPrevia.CHAVE_LARGURA, String(LARGURA_PADRAO));
     aplicarLargura(LARGURA_PADRAO);
   });
 }

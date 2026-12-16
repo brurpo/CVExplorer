@@ -17,6 +17,8 @@ import * as material3d from './material3d.js';
 import * as materiais from './materiais.js';
 import * as repeticaoTextura from './repeticaoTextura.js';
 import * as deslocamentoTextura from './deslocamentoTextura.js';
+import * as ajustesPrevia from './ajustesPrevia.js';
+import * as ui from './ui.js';
 import { CORES_CARTAO } from './coresCartao.js';
 
 // ACES trabalha em luz linear e o renderer converte para sRGB na saída. O three r169
@@ -462,6 +464,7 @@ function prepararBarra() {
   const exposicaoValor = document.getElementById('previa-exposicao-valor');
   const exposicaoReset = document.getElementById('previa-exposicao-reset');
   const campoExposicao = document.getElementById('previa-exposicao-campo');
+  const resetar = document.getElementById('previa-reset');
   const latlong = document.getElementById('previa-latlong');
   const tile = document.getElementById('previa-tile');
   const repeticaoCampo = document.getElementById('previa-repeticao-campo');
@@ -510,6 +513,10 @@ function prepararBarra() {
   if (hdri) hdri.hidden = !eh3d;
   if (campoExposicao) campoExposicao.hidden = !podeExpor;
   if (exposicaoReset) exposicaoReset.hidden = !podeExpor;
+  if (resetar) {
+    resetar.hidden = !podeExpor;
+    resetar.onclick = () => resetarAjustes();
+  }
   atualizarExposicaoUi();
 
   if (dica) {
@@ -637,6 +644,44 @@ function prepararBarra() {
       atual?.aplicarExposicao?.(1);
     };
   }
+}
+
+/**
+ * Volta todos os ajustes da prévia ao padrão: exposição em 0 EV, ambiente padrão,
+ * repetição em 1×, relevo em 8% e o HDRI/exposição do shaderball guardados no host.
+ * Um HDRI carregado à mão sai de cena; o material, se for o caso, é detectado de novo.
+ */
+async function resetarAjustes() {
+  preferencias.ambiente = 'estudio';
+  preferencias.exposicao = 1;
+  salvarPreferencias();
+
+  const mudouHost = await ajustesPrevia.restaurar();
+
+  const opcao = document.getElementById('previa-ambiente')?.querySelector('option[value="hdri"]');
+  if (opcao) opcao.hidden = true;
+
+  if (atual) {
+    atual.hdriTextura = null;
+    atual.aplicarExposicao?.(1);
+    atual.aplicarAmbiente?.();
+    atual.ajustarRepeticao?.(repeticaoTextura.ler());
+    atual.ajustarDeslocamento?.(deslocamentoTextura.ler());
+  }
+
+  // O material usa o HDRI/exposição que o host manda na detecção: se eles mudaram,
+  // a cena é montada de novo com o ambiente padrão.
+  if (mudouHost && atual?.modo === 'material' && atual.caminho) {
+    const caminho = atual.caminho;
+    const deteccao = await call('mat.detectar', { caminho }).catch(() => null);
+    if (deteccao?.material) {
+      await abrirMaterial(caminho, deteccao).catch(falhou);
+      return;
+    }
+  }
+
+  prepararBarra();
+  ui.toast(t('previa.resetado'), 'ok', 2600);
 }
 
 // ---- imagem (plana e como ambiente lat-long) -----------------------------

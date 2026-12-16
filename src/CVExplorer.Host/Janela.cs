@@ -58,7 +58,8 @@ public sealed class Janela : Form
         string? relatorio = null,
         string? previaArquivo = null,
         Point? posicao = null,
-        Size? tamanho = null)
+        Size? tamanho = null,
+        bool maximizada = false)
     {
         _host = host;
         Primaria = primaria;
@@ -124,6 +125,14 @@ public sealed class Janela : Form
         else
         {
             PosicionarDeslocada();
+        }
+
+        // Janela que já nasce maximizada (a prévia do espaço, por exemplo). O tamanho
+        // calculado acima continua sendo o de restaurar, então o ⤡ do título devolve
+        // a janela ao tamanho pedido.
+        if (maximizada)
+        {
+            WindowState = FormWindowState.Maximized;
         }
 
         _web.Dock = DockStyle.Fill;

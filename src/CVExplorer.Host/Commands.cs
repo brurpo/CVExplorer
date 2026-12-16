@@ -54,6 +54,8 @@ public static class Commands
             atualizacao = host.Updates.Estado(),
             raizes = host.Settings.Raizes,
             janela = host.JanelaDoContexto?.Id,
+            // Estado inicial da janela (o ícone de maximizar da barra própria já nasce certo).
+            janelaMaximizada = host.JanelaDoContexto?.WindowState == FormWindowState.Maximized,
             // Janela de relatório (pastas maiores) em vez do explorador.
             relatorio = host.JanelaDoContexto?.RelatorioPasta,
             // Janela de prévia rápida (barra de espaço).
@@ -213,11 +215,19 @@ public static class Commands
             if (existente is not null)
             {
                 existente.Enviar("previa.mostrar", new { caminho });
+                if (existente.WindowState == FormWindowState.Minimized)
+                {
+                    existente.WindowState = FormWindowState.Normal;
+                }
+
                 existente.Activate();
                 return Task.FromResult<object?>(new { ok = true, janela = existente.Id, reutilizada = true });
             }
 
-            var janela = host.AbrirJanela(caminho, primaria: false, previa: caminho, tamanho: new Size(900, 640));
+            // A prévia do espaço abre maximizada, como uma janela de visualização; o
+            // tamanho pedido é o de restaurar.
+            var janela = host.AbrirJanela(
+                caminho, primaria: false, previa: caminho, tamanho: new Size(900, 640), maximizada: true);
             return Task.FromResult<object?>(new { ok = true, janela = janela.Id, reutilizada = false });
         });
 

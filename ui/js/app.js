@@ -246,6 +246,9 @@ async function iniciar() {
 
   on('janela.estado', (dados) => definirMaximizada(dados?.maximizada));
 
+  // A janela pode já ter nascido maximizada (prévia do espaço, por exemplo).
+  if (info.janelaMaximizada) definirMaximizada(true);
+
   document.addEventListener('recarregar', () => explorer.recarregar());
   document.addEventListener('navegar', (evento) => explorer.navegar(evento.detail));
 
