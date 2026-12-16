@@ -428,6 +428,21 @@ em paralelo e, acima de 1024 px, reduzidas no `createImageBitmap` (a GPU não re
 nunca vai aparecer inteiro). A faixa de cores do GLB (material `COLOR_STRIP`) recebe o
 ColorChecker em faixas verticais — os UVs da malha já distribuem as 24 cores.
 
+**Primeira miniatura: onde foi o tempo.** Com a pasta parada e o cache vazio, um material com
+dois EXR 4k levava ~4,7 s para aparecer. As três mudanças que mais pesaram:
+
+1. **Reduzir com `Scale` (caixa) em vez de `Thumbnail`** na conversão do host: um normal EXR 4k
+   caía de ~1050 ms de redução para ~360 ms, e um EXR cinzento de ~575 ms para ~180 ms
+   (a leitura do EXR — DWAA, 3 canais, 4k — continua sendo o custo dominante, ~1 s).
+2. **Worker aquecido durante a conversão**: ao entrar na visão combinada, o worker já abre a
+   cena (GLB 7 MB + PMREM do HDRI, ~0,3 s) enquanto o host converte os mapas, em vez de esperar
+   a conversão terminar para começar.
+3. **Texturas em paralelo** (~320 ms para os seis mapas de um material 4k, incluindo um PNG de
+   29 MB e um normal EXR já convertido).
+
+O `Scale` vale para os mapas do shaderball (1024 px, são dados); miniaturas de arquivo continuam
+com o `Thumbnail` de sempre. `VersaoTextura` 3 refaz o cache dos mapas convertidos.
+
 **Câmera da miniatura.** O ângulo é fixo (42° de azimute, 16° de elevação, em
 `ANGULO_MINIATURA` no `material3d.js`), o mesmo desenho da telha combinada e do inspetor. No
 shaderball navegável os planos da câmera passam a acompanhar o modelo (`near` = 2% do raio,
@@ -435,10 +450,14 @@ shaderball navegável os planos da câmera passam a acompanhar o modelo (`near` 
 superfícies coladas do GLB brigavam (o z-fighting que aparecia na prévia).
 
 **Deslocamento.** O papel `displacement`/`height` entra pelo vertex shader do three, com a
-escala proporcional ao raio da malha (8% do raio, centrado no zero) — o GLB tem raio ~10,5 em
-unidades próprias, então um valor absoluto de 0,035 não mexia em nada visível. Se o mapa de
-deslocamento estiver empacotado noutro canal (o mesmo arquivo do ARM, por exemplo), o `x` do
-shader é trocado pelo canal certo, como nos demais mapas.
+escala proporcional ao raio da malha (8% do raio por padrão) — o GLB tem raio ~10,5 em
+unidades próprias, então um valor absoluto de 0,035 não mexia em nada visível. O relevo é só
+**positivo**: preto no mapa = nada deslocado, branco = o raio para fora na medida da força
+(o viés ficava em -escala/2 e afundava metade do mapa). Se o mapa de deslocamento estiver
+empacotado noutro canal (o mesmo arquivo do ARM, por exemplo), o `x` do shader é trocado pelo
+canal certo, como nos demais mapas. A força tem um **slider "Relevo"** (0–20% do raio, 0
+desliga) ao lado do "Repetir", no inspetor e na prévia do espaço; é preferência do app
+(`cvexplorer:deslocamentoTextura`) e só aparece quando o material tem mapa de deslocamento.
 
 **Opções**: em **Configurações → Materiais** dá para escolher o **HDRI** (padrão `studio.exr`
 embutido) e a **exposição em EV** do shaderball; trocar qualquer uma refaz as miniaturas.

@@ -71,7 +71,26 @@ export async function carregar(pasta, assinatura) {
   // telha da vez chegar, a conversão já está pronta ou em andamento.
   preConverter();
 
+  // E abre a cena no worker ao mesmo tempo: GLB e PMREM ficam prontos enquanto o host
+  // converte os mapas, então a primeira miniatura só paga as texturas e o desenho.
+  aquecer();
+
   return estado;
+}
+
+/** Aquece um worker (GLB + HDRI em PMREM) quando há alguma telha para desenhar. */
+function aquecer() {
+  if (typeof Worker === 'undefined' || !estado.hdri) return;
+  if (!estado.grupos.some((g) => !g.cacheUrl)) return;
+
+  try {
+    const entrada = escolherWorker();
+    entrada.pronto
+      .then(() => entrada.worker.postMessage({ tipo: 'aquecer', pedido: { hdri: estado.hdri } }, []))
+      .catch(() => {});
+  } catch {
+    // sem worker: o desenho segue pelo caminho normal
+  }
 }
 
 export function limpar() {

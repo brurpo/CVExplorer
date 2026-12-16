@@ -6,6 +6,7 @@ import * as saidaAudio from './saidaAudio.js';
 import * as materiais from './materiais.js';
 import * as material3d from './material3d.js';
 import * as repeticaoTextura from './repeticaoTextura.js';
+import * as deslocamentoTextura from './deslocamentoTextura.js';
 
 const painel = document.getElementById('preview');
 const divisor = document.getElementById('divisor-preview');
@@ -16,6 +17,9 @@ const tileBtn = document.getElementById('preview-tile');
 const repeticaoCampo = document.getElementById('preview-repeticao-campo');
 const repeticao = document.getElementById('preview-repeticao');
 const repeticaoValor = document.getElementById('preview-repeticao-valor');
+const relevoCampo = document.getElementById('preview-deslocamento-campo');
+const relevo = document.getElementById('preview-deslocamento');
+const relevoValor = document.getElementById('preview-deslocamento-valor');
 
 /** Seleção atual do inspetor (para o "Tile" e para descartar detecções atrasadas). */
 let selecaoToken = 0;
@@ -91,14 +95,25 @@ function limparMaterial() {
     tileBtn.classList.remove('ativo');
   }
   if (repeticaoCampo) repeticaoCampo.hidden = true;
+  if (relevoCampo) relevoCampo.hidden = true;
 }
 
-/** O slider de repetir só aparece com o tile na tela (a imagem crua não tem tiling). */
+/**
+ * Ajustes do tile (repetir a textura e, quando o material tem mapa de deslocamento,
+ * a força do relevo): valem só com o tile na tela — a imagem crua não tem nem um nem outro.
+ */
 function atualizarRepeticaoUi() {
   if (repeticaoCampo) repeticaoCampo.hidden = !modoTile;
   if (repeticao) {
     repeticao.value = String(repeticaoTextura.ler());
     if (repeticaoValor) repeticaoValor.textContent = `${repeticao.value}×`;
+  }
+
+  const temRelevo = Boolean(modoTile && deteccaoAtual?.material?.slots?.some((slot) => slot.papel === 'displacement'));
+  if (relevoCampo) relevoCampo.hidden = !temRelevo;
+  if (relevo) {
+    relevo.value = String(deslocamentoTextura.ler());
+    if (relevoValor) relevoValor.textContent = `${relevo.value}%`;
   }
 }
 
@@ -129,6 +144,7 @@ async function mostrarTile(token) {
         hdri: deteccaoAtual.hdri,
         exposicao: deteccaoAtual.exposicao ?? 0,
         repeticao: repeticaoTextura.ler(),
+        deslocamento: deslocamentoTextura.ler() / 100,
       },
       (lado) => {
         const canvas = document.createElement('canvas');
@@ -781,6 +797,16 @@ export function iniciarPreview() {
     const vezes = repeticaoTextura.salvar(repeticao.value);
     repeticao.value = String(vezes);
     if (repeticaoValor) repeticaoValor.textContent = `${vezes}×`;
+    if (deteccaoAtual && modoTile) {
+      mostrarTile(++selecaoToken);
+    }
+  });
+
+  // Força do relevo: também redesenha o tile com o novo deslocamento.
+  relevo?.addEventListener('input', () => {
+    const forca = deslocamentoTextura.salvar(relevo.value);
+    relevo.value = String(forca);
+    if (relevoValor) relevoValor.textContent = `${forca}%`;
     if (deteccaoAtual && modoTile) {
       mostrarTile(++selecaoToken);
     }

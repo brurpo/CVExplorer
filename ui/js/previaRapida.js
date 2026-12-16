@@ -16,6 +16,7 @@ import * as previaPdf from './previaPdf.js';
 import * as material3d from './material3d.js';
 import * as materiais from './materiais.js';
 import * as repeticaoTextura from './repeticaoTextura.js';
+import * as deslocamentoTextura from './deslocamentoTextura.js';
 import { CORES_CARTAO } from './coresCartao.js';
 
 // ACES trabalha em luz linear e o renderer converte para sRGB na saída. O three r169
@@ -466,6 +467,9 @@ function prepararBarra() {
   const repeticaoCampo = document.getElementById('previa-repeticao-campo');
   const repeticao = document.getElementById('previa-repeticao');
   const repeticaoValor = document.getElementById('previa-repeticao-valor');
+  const relevoCampo = document.getElementById('previa-deslocamento-campo');
+  const relevo = document.getElementById('previa-deslocamento');
+  const relevoValor = document.getElementById('previa-deslocamento-valor');
   const dica = document.querySelector('.previa-rapida-dica');
 
   const eh3d = atual.categoria === 'modelo3d';
@@ -537,6 +541,23 @@ function prepararBarra() {
       repeticao.value = String(vezes);
       mostrarValor();
       atual?.ajustarRepeticao?.(vezes);
+    };
+  }
+
+  // Força do relevo: só existe quando o material tem mapa de deslocamento.
+  const temRelevo = ehMaterial && (atual.material?.slots ?? []).some((slot) => slot.papel === 'displacement');
+  if (relevoCampo) relevoCampo.hidden = !temRelevo;
+  if (relevo) {
+    const mostrarValor = () => {
+      if (relevoValor) relevoValor.textContent = `${relevo.value}%`;
+    };
+    relevo.value = String(deslocamentoTextura.ler());
+    mostrarValor();
+    relevo.oninput = () => {
+      const forca = deslocamentoTextura.salvar(relevo.value);
+      relevo.value = String(forca);
+      mostrarValor();
+      atual?.ajustarDeslocamento?.(forca);
     };
   }
 
@@ -686,7 +707,13 @@ async function abrirMaterial(caminho, deteccao) {
       objeto.updateMatrixWorld(true);
       const caixa = new THREE.Box3().setFromObject(objeto, true);
       const raio = caixa.getBoundingSphere(new THREE.Sphere()).radius || 1;
-      const mat = material3d.construirMaterial(slots, texturas, raio, repeticaoTextura.ler());
+      const mat = material3d.construirMaterial(
+        slots,
+        texturas,
+        raio,
+        repeticaoTextura.ler(),
+        deslocamentoTextura.ler() / 100,
+      );
       objeto.traverse((no) => {
         if (no.isMesh && no.material?.name === 'MATERIAL') no.material = mat;
       });
@@ -697,6 +724,12 @@ async function abrirMaterial(caminho, deteccao) {
       // Slider de repetir a textura: muda o tiling das texturas e redesenha.
       atual.ajustarRepeticao = (vezes) => {
         material3d.definirRepeticao(mat, vezes);
+        contexto.redesenhar();
+      };
+
+      // Slider do relevo: força do deslocamento em % do raio (0 desliga).
+      atual.ajustarDeslocamento = (porcento) => {
+        material3d.definirDeslocamento(mat, porcento / 100, raio);
         contexto.redesenhar();
       };
 

@@ -15,9 +15,9 @@ import { CORES_CARTAO } from './coresCartao.js';
 export const URL_SHADERBALL = new URL('../assets/shaderball.glb', import.meta.url).href;
 
 /**
- * Escala do deslocamento como fração do raio do modelo. Precisa ser relativa: o GLB
- * tem raio ~10.5 em unidades próprias, então um valor absoluto de 0.035 não mexia em
- * nada que se visse.
+ * Escala padrão do deslocamento como fração do raio do modelo. Precisa ser relativa: o
+ * GLB tem raio ~10.5 em unidades próprias, então um valor absoluto de 0.035 não mexia
+ * em nada que se visse. O mapa só empurra para fora: preto = nada deslocado.
  */
 const DESLOCAMENTO = 0.08;
 
@@ -309,11 +309,28 @@ export function descartarMaterial(material) {
 }
 
 /**
+ * Força do relevo no shaderball já montado (o slider de deslocamento): `forca` é a
+ * fração do raio, e o viés fica em zero — preto no mapa continua sem deslocar nada.
+ */
+export function definirDeslocamento(material, forca, raioModelo = 1) {
+  if (!material?.displacementMap) return;
+  material.displacementScale = Math.max(0, Number(forca) || 0) * (raioModelo || 1);
+  material.displacementBias = 0;
+}
+
+/**
  * Constrói o MeshPhysicalMaterial a partir dos slots: mapa por papel, troca de canal
  * (ORM/RMA) e inversão (gloss) pelo `onBeforeCompile`. `raioModelo` é o raio da malha
- * em unidades do arquivo: o deslocamento é uma fração dele (ver DESLOCAMENTO).
+ * em unidades do arquivo: o deslocamento é uma fração dele (`deslocamento`, padrão
+ * DESLOCAMENTO).
  */
-export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao = 1) {
+export function construirMaterial(
+  slots,
+  mapaTexturas,
+  raioModelo = 1,
+  repeticao = 1,
+  deslocamento = DESLOCAMENTO,
+) {
   const material = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     roughness: 0.55,
@@ -414,10 +431,10 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
 
   const displacement = porPapel.get('displacement');
   if (displacement) {
-    const escala = DESLOCAMENTO * (raioModelo || 1);
     material.displacementMap = pedir(displacement, false);
-    material.displacementScale = escala;
-    material.displacementBias = -escala * 0.5;
+    // Preto = nada deslocado: o mapa só empurra a superfície para fora (sem viés).
+    material.displacementScale = (deslocamento ?? DESLOCAMENTO) * (raioModelo || 1);
+    material.displacementBias = 0;
 
     // O three amostra sempre o canal R do mapa; um deslocamento empacotado noutro
     // canal (o mesmo arquivo do ARM, por exemplo) precisa da troca no vertex shader.
@@ -540,6 +557,17 @@ export async function carregarAmbiente(renderer, hdri) {
 
 // ---- cena de miniatura (worker/thread) -------------------------------------
 
+/**
+ * Aquece o worker antes do primeiro pedido: cria o renderizador, lê o GLB e pré-cozinha
+ * o HDRI em PMREM. Roda em paralelo às conversões do host, então a primeira miniatura
+ * não paga abrir a cena (~0,3 s).
+ */
+export async function aquecerMiniatura(pedido, criarCanvas) {
+  const renderizador = renderizadorMiniatura(criarCanvas, 96);
+  await carregarShaderball(pedido?.shaderballUrl);
+  await carregarAmbiente(renderizador, pedido?.hdri).catch(() => null);
+}
+
 function renderizadorMiniatura(criarCanvas, lado) {
   if (!rendererMini) {
     const canvas = criarCanvas(lado);
@@ -598,7 +626,13 @@ export async function renderizarMiniatura(pedido, criarCanvas) {
   const esfera = caixa.getBoundingSphere(new THREE.Sphere());
 
   const mapaTexturas = await carregarTexturas(pedido.slots, pedido.ladoTextura ?? LADO_TEXTURA_PADRAO);
-  const material = construirMaterial(pedido.slots, mapaTexturas, esfera.radius, pedido.repeticao ?? 1);
+  const material = construirMaterial(
+    pedido.slots,
+    mapaTexturas,
+    esfera.radius,
+    pedido.repeticao ?? 1,
+    pedido.deslocamento ?? DESLOCAMENTO,
+  );
   objeto.traverse((no) => {
     if (no.isMesh && no.material?.name === 'MATERIAL') no.material = material;
   });

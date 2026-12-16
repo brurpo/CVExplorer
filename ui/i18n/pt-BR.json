@@ -89,6 +89,8 @@
   "previa.exposicaoReset": "Redefinir exposição para 0 EV",
   "previa.exposicaoValor": "{ev} EV",
   "previa.latlong": "Ver como ambiente",
+  "previa.deslocamento": "Relevo",
+  "previa.deslocamentoDica": "Força do deslocamento em % do raio (preto no mapa = nada deslocado)",
   "previa.repeticao": "Repetir",
   "previa.repeticaoDica": "Quantas vezes a textura se repete no shaderball",
   "previa.verTile": "Ver tile (shaderball)",
