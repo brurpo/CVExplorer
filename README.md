@@ -377,9 +377,30 @@ em canais**: `_orm`/`_arm` = R ao, G roughness, B metallic; `_rma`/`_mra` na ord
 como `rock_ao_rough_metal` recebem R, G, B na ordem do nome.
 
 Quando dois arquivos disputam o mesmo slot, a prioridade decide: **albedo vence diffuse**,
-**roughness vence gloss** (gloss sozinho entra invertido), e o **canal alfa do albedo/diffuse vale
-como opacidade** (abaixo de uma máscara dedicada). Arquivos que não terminam em papel nenhum ficam
-como itens comuns da grade.
+**roughness vence gloss** (gloss sozinho entra invertido), **roughness dedicado vence o G do
+ARM/ORM**, e o **canal alfa do albedo/diffuse vale como opacidade** (abaixo de uma máscara
+dedicada). Arquivos que não terminam em papel nenhum ficam como itens comuns da grade.
+
+**Canal dos mapas cinzentos.** Os slots de um valor só — roughness, metallic, AO, opacidade,
+deslocamento — são lidos no **canal R**. Mapas cinzentos têm R=G=B, mas EXR/TX de um canal só
+(comum nas bibliotecas, tipo `*_rough_4k.exr`) deixam G e B zerados: amostrar o G ali dava
+rugosidade 0 e a peça virava espelho. Quem manda no canal é o host: um arquivo empacotado
+(`_arm`, `_orm`, `_rma` ou nomes com vários papéis) entrega `r`/`g`/`b`/`a` por slot, e o
+resto é `l`, que o shader resolve como R.
+
+**Normal DX x GL.** `*_nor_dx_*` tem o verde invertido em relação ao OpenGL, que é o que o
+three desenha: quando a pasta traz as duas convenções, a `_gl_` ganha; quando só existe a
+`_dx_`, o slot marca `inverterY` e o `normalScale` entra com Y negativo.
+
+**.tx do maketx.** O `.tx` aparece em duas naturezas: TIFF com floats (lidos pelo leitor próprio,
+com o preditor de ponto flutuante) e **EXR ladrilhado com a cadeia de mips** (o container desta
+pasta do Chaos). O segundo o Magick recusa (`Unsupported number of levels`), então vai direto
+para o ffmpeg, que lê o nível maior, e o PNG resultante é reempacotado em WebP — o arquivo de
+cache é WebP de verdade, como os outros mapas. Além disso, o `.tx` que o maketx grava com cor
+**já vem linearizado** (ele converte a sRGB na escrita): quando um `.tx` alimenta um slot de cor
+(albedo/emissivo), a textura entra no three como linear — marcá-la como sRGB aplicaria o gama
+duas vezes e o mapa sairia escuro. Com isso o mesmo material com os `.jpg`/`.exr` de origem ou
+com os `.tx` fica praticamente idêntico (medido: diferença média 2,8/255 no shaderball).
 
 **Cache na pasta do material.** A miniatura do shaderball é gravada ao lado das texturas como
 `<material>.cvmat.webp` + `<material>.cvmat.json` (ocultos); quando a pasta não tem escrita, cai

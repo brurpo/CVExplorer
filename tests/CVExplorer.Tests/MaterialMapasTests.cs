@@ -234,6 +234,34 @@ public sealed class MaterialMapasTests
     }
 
     [Fact]
+    public void NormalGlGanhaDoDxEODxSozinhoInverteOVerde()
+    {
+        var ambos = Agrupar("piso_nor_dx_4k.exr", "piso_nor_gl_4k.exr");
+        Assert.EndsWith("piso_nor_gl_4k.exr", Slot(ambos, "normal").Caminho);
+        Assert.False(Slot(ambos, "normal").InverterY);
+
+        var soDx = Agrupar("piso_nor_dx_4k.exr");
+        Assert.EndsWith("piso_nor_dx_4k.exr", Slot(soDx, "normal").Caminho);
+        Assert.True(Slot(soDx, "normal").InverterY);
+    }
+
+    [Fact]
+    public void RoughnessDedicadoGanhaDoEmpacotadoEMantemCanalUnico()
+    {
+        // Pasta com ARM + roughness separado: o dedicado vale e vem como canal unico ('l',
+        // ou seja, o R) — nao o G do ARM.
+        var grupo = Agrupar("piso_arm_4k.jpg", "piso_rough_4k.exr");
+
+        var rough = Slot(grupo, "roughness");
+        Assert.EndsWith("piso_rough_4k.exr", rough.Caminho);
+        Assert.Equal('l', rough.Canal);
+
+        // Sem o dedicado, o mesmo papel sai do G do ARM.
+        var soArm = Agrupar("piso_arm_4k.jpg");
+        Assert.Equal('g', Slot(soArm, "roughness").Canal);
+    }
+
+    [Fact]
     public void DiffComAoNoNomeIgnoraOAo()
     {
         // "..._diff_4k_AO.png": o AO depois da resolucao nao pode virar canal da difusa.

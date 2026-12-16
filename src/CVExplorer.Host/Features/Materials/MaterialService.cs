@@ -16,10 +16,10 @@ namespace CVExplorer.Host.Features.Materials;
 public sealed class MaterialService
 {
     /// <summary>Sobe quando o desenho muda, para invalidar as miniaturas antigas.</summary>
-    private const int VersaoPipeline = 3;
+    private const int VersaoPipeline = 4;
 
     /// <summary>Sobe quando a conversão de mapas para o navegador muda.</summary>
-    private const int VersaoTextura = 1;
+    private const int VersaoTextura = 2;
 
     /// <summary>Lado máximo das texturas servidas ao shaderball (o preview não precisa de mais).</summary>
     private const int LadoTextura = 1024;
@@ -162,6 +162,7 @@ public sealed class MaterialService
                 papel = slot.Papel,
                 canal = slot.Canal,
                 inverter = slot.Inverter,
+                inverterY = slot.InverterY,
                 arquivo = slot.Caminho,
                 url,
             });
@@ -254,19 +255,26 @@ public sealed class MaterialService
     {
         var ext = Path.GetExtension(caminho).ToLowerInvariant();
         var temporario = destino + ".tmp";
+        var cabecalho = Cabecalho(caminho);
         byte[]? dados = null;
 
-        // .tx em TIFF: os floats sao lidos aqui (o Magick Q8 nao serve para float grande).
         if (ext == ".tx")
         {
-            var cabecalho = Cabecalho(caminho);
             if (cabecalho == FormatoTextura.Tiff)
             {
+                // .tx em TIFF: os floats sao lidos aqui (o Magick Q8 nao serve para float grande).
                 var linear = TiffFloatReader.Ler(caminho, ct);
                 if (linear is not null)
                 {
                     dados = WebpDeRgbe(linear);
                 }
+            }
+            else if (cabecalho == FormatoTextura.Exr)
+            {
+                // .tx do maketx/oiio com container EXR: ladrilhado e com a cadeia de mips
+                // (13 niveis), que o Magick nao abre. O ffmpeg le o nivel maior e devolve
+                // PNG; aqui ele vira WebP de verdade, como os outros mapas.
+                dados = WebpDePng(PngPeloFfmpeg(caminho));
             }
         }
 
@@ -277,7 +285,7 @@ public sealed class MaterialService
 
         if (dados is null)
         {
-            dados = PngPeloFfmpeg(caminho);
+            dados = WebpDePng(PngPeloFfmpeg(caminho));
         }
 
         if (dados is null)
@@ -382,6 +390,28 @@ public sealed class MaterialService
         catch (Exception ex)
         {
             Log.Error($"Magick falhou na textura do material {caminho}", ex);
+            return null;
+        }
+    }
+
+    /// <summary>Reempacota o PNG do ffmpeg como WebP (o cache e servido com nome .webp).</summary>
+    private static byte[]? WebpDePng(byte[]? png)
+    {
+        if (png is null || png.Length == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var imagem = new MagickImage(png);
+            imagem.Format = MagickFormat.WebP;
+            imagem.Quality = 90;
+            return imagem.ToByteArray();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao reempacotar o PNG do ffmpeg em WebP", ex);
             return null;
         }
     }
@@ -598,7 +628,8 @@ public sealed class MaterialService
 
         foreach (var slot in grupo.Slots)
         {
-            bruto.Append(slot.Papel).Append(slot.Canal).Append(slot.Inverter ? '1' : '0').Append(';');
+            bruto.Append(slot.Papel).Append(slot.Canal).Append(slot.Inverter ? '1' : '0')
+                .Append(slot.InverterY ? '1' : '0').Append(';');
         }
 
         var hash = SHA1.HashData(Encoding.UTF8.GetBytes(bruto.ToString()));

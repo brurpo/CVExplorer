@@ -16,8 +16,11 @@ public enum PapelMapa
     Especular,
 }
 
-/// <summary>Ocupa um canal (l = RGB/luminancia, r/g/b/a) e disputa o slot com prioridade.</summary>
-public sealed record CanalMapa(PapelMapa Papel, char Canal, int Prioridade);
+/// <summary>
+/// Ocupa um canal (l = RGB/luminancia, r/g/b/a) e disputa o slot com prioridade.
+/// InverterY marca o normal map em convenção DirectX (verde para baixo).
+/// </summary>
+public sealed record CanalMapa(PapelMapa Papel, char Canal, int Prioridade, bool InverterY = false);
 
 /// <summary>Um arquivo de textura que participa de um material (pode servir vários slots).</summary>
 public sealed record ArquivoTextura(
@@ -28,7 +31,7 @@ public sealed record ArquivoTextura(
     bool TemAlfa);
 
 /// <summary>Slot resolvido: quem ganhou, de qual arquivo e em qual canal.</summary>
-public sealed record SlotResolvido(string Papel, string Caminho, char Canal, bool Inverter);
+public sealed record SlotResolvido(string Papel, string Caminho, char Canal, bool Inverter, bool InverterY = false);
 
 public sealed class GrupoMaterial
 {
@@ -187,6 +190,23 @@ public static class MaterialMapas
             fim--;
         }
 
+        // Convencao do normal map ("nor_gl" x "nor_dx"): o three desenha em OpenGL (Y+),
+        // entao o DX precisa do verde invertido — e, quando a pasta traz as duas, a GL ganha.
+        var normalDx = false;
+        var normalGl = false;
+        for (var i = fim; i < tokens.Count; i++)
+        {
+            var modificador = tokens[i].Texto.ToLowerInvariant();
+            if (modificador is "dx" or "directx")
+            {
+                normalDx = true;
+            }
+            else if (modificador is "gl" or "opengl")
+            {
+                normalGl = true;
+            }
+        }
+
         var empacotado = -1;
         if (fim > 0)
         {
@@ -245,6 +265,26 @@ public static class MaterialMapas
             }
 
             AtribuirCanais(achados, mapas);
+        }
+
+        if (normalDx || normalGl)
+        {
+            for (var i = 0; i < mapas.Count; i++)
+            {
+                if (mapas[i].Papel != PapelMapa.Normal)
+                {
+                    continue;
+                }
+
+                if (normalGl)
+                {
+                    mapas[i] = mapas[i] with { Prioridade = mapas[i].Prioridade + 1 };
+                }
+                else
+                {
+                    mapas[i] = mapas[i] with { InverterY = true };
+                }
+            }
         }
 
         chave = fim > 0
@@ -475,13 +515,13 @@ public static class MaterialMapas
     {
         var candidatos = new Dictionary<string, (SlotResolvido Slot, int Prioridade)>(StringComparer.Ordinal);
 
-        void Candidatar(string slot, string caminho, char canal, bool inverter, int prioridade)
+        void Candidatar(string slot, string caminho, char canal, bool inverter, int prioridade, bool inverterY = false)
         {
             if (!candidatos.TryGetValue(slot, out var atual)
                 || prioridade > atual.Prioridade
                 || (prioridade == atual.Prioridade && string.CompareOrdinal(caminho, atual.Slot.Caminho) < 0))
             {
-                candidatos[slot] = (new SlotResolvido(slot, caminho, canal, inverter), prioridade);
+                candidatos[slot] = (new SlotResolvido(slot, caminho, canal, inverter, inverterY), prioridade);
             }
         }
 
@@ -507,7 +547,7 @@ public static class MaterialMapas
 
                 if (slot.Length > 0)
                 {
-                    Candidatar(slot, arquivo.Caminho, mapa.Canal, inverter, prioridade);
+                    Candidatar(slot, arquivo.Caminho, mapa.Canal, inverter, prioridade, mapa.InverterY);
                 }
             }
 

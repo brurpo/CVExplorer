@@ -309,10 +309,14 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
 
   const trocas = [];
   const trocasVertice = [];
+  // O .tx que o maketx gera guarda a cor ja linearizada (ele converte a sRGB na
+  // escrita): marcar como sRGB no three aplicaria o gama de novo e escureceria o mapa.
+  const ehTx = (slot) => /\.tx$/i.test(slot.arquivo ?? slot.url ?? '');
+
   const pedir = (slot, srgb) => {
     const textura = mapaTexturas.get(slot.url);
     if (!textura) return null;
-    if (srgb) textura.colorSpace = THREE.SRGBColorSpace;
+    if (srgb) textura.colorSpace = ehTx(slot) ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     return textura;
   };
 
@@ -325,14 +329,23 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
   const normal = porPapel.get('normal');
   if (normal) {
     material.normalMap = pedir(normal, false);
-    material.normalScale = new THREE.Vector2(1, 1);
+    // Normal map em convenção DirectX tem o verde invertido em relação ao OpenGL.
+    material.normalScale = new THREE.Vector2(1, normal.inverterY ? -1 : 1);
   }
+
+  /**
+   * Canal a amostrar. O host manda 'r'/'g'/'b'/'a' quando o arquivo guarda vários mapas
+   * e 'l' quando o arquivo é de um valor só: esse valor mora no canal R. Mapas cinzentos
+   * têm R=G=B, mas um EXR/TX de um canal só deixa G e B zerados — amostrar o G ali dava
+   * roughness 0 (superfície de espelho).
+   */
+  const canalDe = (slot) => (slot.canal && slot.canal !== 'l' ? slot.canal : 'r');
 
   const rough = porPapel.get('roughness');
   if (rough) {
     material.roughnessMap = pedir(rough, false);
     material.roughness = 1;
-    const canal = rough.canal && rough.canal !== 'l' ? rough.canal : 'g';
+    const canal = canalDe(rough);
     const amostra = rough.inverter ? `(1.0 - texelRoughness.${canal})` : `texelRoughness.${canal}`;
     trocas.push(['roughnessFactor *= texelRoughness.g;', `roughnessFactor *= ${amostra};`]);
   }
@@ -341,7 +354,7 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
   if (metal) {
     material.metalnessMap = pedir(metal, false);
     material.metalness = 1;
-    const canal = metal.canal && metal.canal !== 'l' ? metal.canal : 'b';
+    const canal = canalDe(metal);
     trocas.push(['metalnessFactor *= texelMetalness.b;', `metalnessFactor *= texelMetalness.${canal};`]);
   }
 
@@ -349,7 +362,7 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
   if (ao) {
     material.aoMap = pedir(ao, false);
     material.aoMapIntensity = 1;
-    const canal = ao.canal && ao.canal !== 'l' ? ao.canal : 'r';
+    const canal = canalDe(ao);
     trocas.push(['texture2D( aoMap, vAoMapUv ).r', `texture2D( aoMap, vAoMapUv ).${canal}`]);
   }
 
@@ -368,7 +381,7 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
       // O alfa já vem do próprio albedo; três multiplica pelo canal A do `map`.
     } else if (textura) {
       material.alphaMap = textura;
-      const canal = opacity.canal && opacity.canal !== 'l' ? opacity.canal : 'g';
+      const canal = canalDe(opacity);
       trocas.push(['texture2D( alphaMap, vAlphaMapUv ).g', `texture2D( alphaMap, vAlphaMapUv ).${canal}`]);
     }
   }
@@ -382,7 +395,7 @@ export function construirMaterial(slots, mapaTexturas, raioModelo = 1, repeticao
 
     // O three amostra sempre o canal R do mapa; um deslocamento empacotado noutro
     // canal (o mesmo arquivo do ARM, por exemplo) precisa da troca no vertex shader.
-    const canal = displacement.canal && displacement.canal !== 'l' ? displacement.canal : 'r';
+    const canal = canalDe(displacement);
     if (canal !== 'r') {
       trocasVertice.push([
         'texture2D( displacementMap, vDisplacementMapUv ).x',
