@@ -18,6 +18,7 @@ import * as materiais from './materiais.js';
 import * as repeticaoTextura from './repeticaoTextura.js';
 import * as deslocamentoTextura from './deslocamentoTextura.js';
 import * as ajustesPrevia from './ajustesPrevia.js';
+import * as seletor from './seletor.js';
 import * as ui from './ui.js';
 import { CORES_CARTAO } from './coresCartao.js';
 
@@ -462,7 +463,7 @@ function prepararBarra() {
   const grupoAmbiente = document.getElementById('previa-grupo-ambiente');
   const grupoMaterial = document.getElementById('previa-grupo-material');
   const separadorAcoes = document.getElementById('previa-acoes-sep');
-  const seletor = document.getElementById('previa-ambiente');
+  const seletorAmbiente = document.getElementById('previa-ambiente');
   const hdri = document.getElementById('previa-hdri');
   const exposicao = document.getElementById('previa-exposicao');
   const exposicaoValor = document.getElementById('previa-exposicao-valor');
@@ -495,19 +496,19 @@ function prepararBarra() {
     if (exposicaoReset) exposicaoReset.disabled = Math.abs(preferencias.exposicao - 1) < 1e-6;
   };
 
-  if (seletor && seletor.options.length === 0) {
+  if (seletorAmbiente && seletorAmbiente.options.length === 0) {
     // "HDRI do material" (o mesmo que desenha as miniaturas) só existe no shaderball.
     const opcaoMaterial = document.createElement('option');
     opcaoMaterial.value = 'material';
     opcaoMaterial.textContent = t('previa.ambienteMaterial');
     opcaoMaterial.hidden = true;
-    seletor.appendChild(opcaoMaterial);
+    seletorAmbiente.appendChild(opcaoMaterial);
 
     for (const preset of ambiente.PRESETS) {
       const opcao = document.createElement('option');
       opcao.value = preset.chave;
       opcao.textContent = preset.rotulo;
-      seletor.appendChild(opcao);
+      seletorAmbiente.appendChild(opcao);
     }
 
     // HDRI carregado pelo usuário entra como opção extra.
@@ -515,13 +516,13 @@ function prepararBarra() {
     opcao.value = 'hdri';
     opcao.textContent = t('previa.ambienteHdri');
     opcao.hidden = true;
-    seletor.appendChild(opcao);
+    seletorAmbiente.appendChild(opcao);
   }
 
-  if (seletor) {
-    const opcaoMaterial = seletor.querySelector('option[value="material"]');
-    const opcaoNenhum = seletor.querySelector('option[value="nenhum"]');
-    const opcaoHdri = seletor.querySelector('option[value="hdri"]');
+  if (seletorAmbiente) {
+    const opcaoMaterial = seletorAmbiente.querySelector('option[value="material"]');
+    const opcaoNenhum = seletorAmbiente.querySelector('option[value="nenhum"]');
+    const opcaoHdri = seletorAmbiente.querySelector('option[value="hdri"]');
 
     // "Sem ambiente" deixaria o shaderball preto (o material vive só do ambiente).
     if (opcaoMaterial) opcaoMaterial.hidden = !ehMaterial;
@@ -530,10 +531,10 @@ function prepararBarra() {
     if (ehMaterial) {
       const escolha = preferencias.ambienteMaterial ?? 'material';
       const temCustom = escolha === 'hdri' && Boolean(atual.hdriFonte || preferencias.hdriMaterial);
-      seletor.value = temCustom ? 'hdri' : (escolha === 'material' || escolha === 'hdri' ? 'material' : escolha);
+      seletorAmbiente.value = temCustom ? 'hdri' : (escolha === 'material' || escolha === 'hdri' ? 'material' : escolha);
       if (opcaoHdri) opcaoHdri.hidden = !temCustom;
     } else {
-      seletor.value = atual.hdriTextura ? 'hdri' : preferencias.ambiente;
+      seletorAmbiente.value = atual.hdriTextura ? 'hdri' : preferencias.ambiente;
       if (opcaoHdri) opcaoHdri.hidden = !atual.hdriTextura;
     }
   }
@@ -638,16 +639,16 @@ function prepararBarra() {
     };
   }
 
-  if (seletor) {
-    seletor.onchange = () => {
+  if (seletorAmbiente) {
+    seletorAmbiente.onchange = () => {
       if (ehMaterial) {
-        preferencias.ambienteMaterial = seletor.value;
+        preferencias.ambienteMaterial = seletorAmbiente.value;
         salvarPreferencias();
         atual?.aplicarAmbiente?.();
         return;
       }
 
-      preferencias.ambiente = seletor.value;
+      preferencias.ambiente = seletorAmbiente.value;
       salvarPreferencias();
       atual?.aplicarAmbiente?.();
     };
@@ -662,9 +663,10 @@ function prepararBarra() {
   if (hdri) {
     hdri.onclick = async () => {
       try {
-        const escolha = await call('fs.pickFile', {
+        const escolha = await seletor.escolherArquivo({
           titulo: t('previa.carregarHdri'),
-          filtro: 'HDR/EXR/TX (*.hdr;*.exr;*.tx)|*.hdr;*.exr;*.tx|Todos os arquivos (*.*)|*.*',
+          extensoes: ['hdr', 'exr', 'tx'],
+          inicial: atual?.caminho ?? '',
         });
         if (!escolha?.caminho) return;
         await atual?.carregarHdri?.(escolha.caminho);
@@ -1489,11 +1491,11 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
     preferencias.ambiente = 'hdri';
     salvarPreferencias();
 
-    const seletor = document.getElementById('previa-ambiente');
-    if (seletor) {
-      const opcao = seletor.querySelector('option[value="hdri"]');
+    const seletorAmbiente = document.getElementById('previa-ambiente');
+    if (seletorAmbiente) {
+      const opcao = seletorAmbiente.querySelector('option[value="hdri"]');
       if (opcao) opcao.hidden = false;
-      seletor.value = 'hdri';
+      seletorAmbiente.value = 'hdri';
     }
 
     contexto.definirAmbiente(ambiente.ambienteDeImagem(renderizador, atual.hdriTextura));

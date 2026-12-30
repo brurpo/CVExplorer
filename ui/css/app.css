@@ -1347,6 +1347,13 @@ body.arrastando .row, body.arrastando .telha { cursor: grabbing; }
   position: fixed;
   inset: 0;
   z-index: 90;
+}
+
+/* Cada modal tem a própria camada: um diálogo aberto de dentro de outro (o seletor de
+   arquivo das Configurações) fica por cima do primeiro, que continua montado embaixo. */
+.modal-camada {
+  position: absolute;
+  inset: 0;
   display: grid;
   place-items: center;
   background: rgba(6, 7, 9, 0.62);
@@ -1396,6 +1403,183 @@ body.arrastando .row, body.arrastando .telha { cursor: grabbing; }
 }
 
 .dialogo-rodape .espaco { flex: 1; }
+
+/* ---------- seletor de arquivo/pasta (HDRI, pastas de projeto, favoritos) ---------- */
+
+/* O diálogo do próprio app no lugar do OpenFileDialog/FolderBrowserDialog do Windows. */
+.dialogo.seletor-dialogo {
+  width: min(940px, calc(100vw - 64px));
+  height: min(620px, calc(100vh - 80px));
+}
+
+.dialogo.seletor-dialogo .dialogo-corpo {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.seletor {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+}
+
+.seletor-locais {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  padding: 6px 6px 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
+.seletor-secao {
+  padding: 10px 8px 5px;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.seletor-local {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+  cursor: default;
+}
+
+.seletor-local:hover { background: var(--surface-2); color: var(--text); }
+.seletor-local.ativo { background: var(--accent-dim); color: var(--accent-strong); }
+
+.seletor-local-icone {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.seletor-local-icone svg { width: 16px; height: 16px; }
+.seletor-local-icone img { width: 18px; height: 18px; object-fit: contain; }
+.seletor-local-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.seletor-principal {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.seletor-topo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.seletor-subir svg { width: 14px; height: 14px; }
+
+.seletor-migalhas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.seletor-migalhas::-webkit-scrollbar { display: none; }
+
+.seletor-migalha {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.seletor-migalha:hover { background: var(--surface-2); color: var(--text); }
+.seletor-migalha:last-child { color: var(--text); font-weight: 600; }
+.seletor-migalha-sep { flex: 0 0 auto; color: var(--muted-2); font-size: 12px; }
+
+.seletor-filtro {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.seletor-filtro[hidden] { display: none; }
+
+.seletor-lista {
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.seletor-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.seletor-item:hover { background: var(--surface-2); color: var(--text); }
+.seletor-item.selecionado { background: var(--accent-dim); color: var(--text); }
+
+.seletor-icone {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.seletor-icone img, .seletor-icone svg { width: 20px; height: 20px; object-fit: contain; }
+
+.seletor-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seletor-meta { flex: 0 0 auto; color: var(--muted-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.seletor-vazio { padding: 22px 12px; color: var(--muted-2); font-size: 12px; text-align: center; }
+
+.seletor-status {
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .campo { display: flex; flex-direction: column; gap: 5px; }
 .campo > label { font-size: 11.5px; color: var(--muted); font-weight: 600; letter-spacing: 0.2px; }

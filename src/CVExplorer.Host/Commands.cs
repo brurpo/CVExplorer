@@ -571,50 +571,8 @@ public static class Commands
 
         Add("fs.roots", (_, _) => Task.FromResult<object?>(Roots(host)));
 
-        Add("fs.pickFolder", (args, _) =>
-        {
-            using var dialogo = new FolderBrowserDialog
-            {
-                Description = Str(args, "titulo", "Escolher pasta"),
-                UseDescriptionForTitle = true,
-                ShowNewFolderButton = true,
-            };
-
-            var inicial = Str(args, "inicial");
-            if (Directory.Exists(inicial))
-            {
-                dialogo.SelectedPath = inicial;
-            }
-
-            var ok = dialogo.ShowDialog() == DialogResult.OK;
-            return Task.FromResult<object?>(new { caminho = ok ? dialogo.SelectedPath : null });
-        });
-
-        // Escolher um arquivo qualquer (HDRI do usuário, por exemplo).
-        Add("fs.pickFile", (args, _) =>
-        {
-            using var dialogo = new OpenFileDialog
-            {
-                Title = Str(args, "titulo", "Escolher arquivo"),
-                CheckFileExists = true,
-                Multiselect = false,
-            };
-
-            var filtro = NullableStr(args, "filtro");
-            if (!string.IsNullOrWhiteSpace(filtro))
-            {
-                dialogo.Filter = filtro;
-            }
-
-            var inicial = Str(args, "inicial");
-            if (Directory.Exists(inicial))
-            {
-                dialogo.InitialDirectory = inicial;
-            }
-
-            var ok = dialogo.ShowDialog() == DialogResult.OK;
-            return Task.FromResult<object?>(new { caminho = ok ? dialogo.FileName : null });
-        });
+        // Escolher arquivo/pasta é na interface (ui/js/seletor.js): o diálogo é do próprio
+        // app, com a mesma lista do explorador, em vez da janela do Windows.
 
         // Pre-visualizacao entregue como bytes (base64): nao depende de host virtual.
         Add("fs.preview", async (args, ct) =>

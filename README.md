@@ -159,6 +159,14 @@ No estilo do Explorer, sem lista de projetos:
   seleção atual). A caixa respeita a área visível e ignora o que está fora dela.
 - **Barra de endereço editável**: clique duplo no caminho (ou `Ctrl+L`) para digitar, colar ou
   copiar um caminho; `Enter` vai para a pasta, `Esc` cancela. Clicar nas migalhas também navega.
+- **Escolher arquivo e pasta é dentro do app**: o HDRI do shaderball (prévia do espaço e
+  Configurações → Materiais), as pastas de projeto, as raízes de busca e os favoritos abrem um
+  diálogo do próprio app (`ui/js/seletor.js`) em vez da janela do Windows: locais (unidades e
+  favoritos) na lateral, migalhas clicáveis, a mesma lista do explorador (`fs.list` em lotes,
+  pastas primeiro, ordenação natural), filtro por extensão com **Mostrar todos os arquivos**,
+  setas e `Backspace` pelo teclado, duplo clique entra na pasta (ou confirma o arquivo), `Esc`
+  cancela. Os diálogos **empilham** (`ui.modal` cria uma camada por diálogo): o seletor aberto de
+  dentro das Configurações fecha só a si mesmo e o diálogo de baixo continua intacto.
 - **Renomear no próprio item**: `F2`, *Renomear* no menu de contexto ou um clique simples já com o
   item selecionado e o ponteiro parado (atraso configurável) abrem o editor sobre o nome, com a
   extensão fora da seleção; `Enter` confirma, `Esc` cancela e clicar fora confirma, como no Explorer.

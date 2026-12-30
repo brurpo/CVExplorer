@@ -2,6 +2,7 @@ import { call } from './bridge.js';
 import { t } from './i18n.js';
 import * as fmt from './format.js';
 import * as ui from './ui.js';
+import * as seletor from './seletor.js';
 import { icone, iconeEspecial, iconeUnidade } from './icons.js';
 import { state } from './state.js';
 
@@ -145,7 +146,7 @@ function abrirArquivo(caminho) {
 }
 
 async function adicionarFavorito() {
-  const resultado = await call('fs.pickFolder', {
+  const resultado = await seletor.escolherPasta({
     titulo: t('lateral.adicionarFavorito'),
     inicial: state.caminho ?? '',
   });

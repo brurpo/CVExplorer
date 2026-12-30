@@ -2,6 +2,7 @@ import { call } from './bridge.js';
 import { t } from './i18n.js';
 import * as fmt from './format.js';
 import * as ui from './ui.js';
+import * as seletor from './seletor.js';
 import { state } from './state.js';
 
 const PERFIS_EDICAO = ['prores422lt', 'prores422', 'prores422hq', 'prores4444', 'dnxhr_lb', 'dnxhr_sq', 'dnxhr_hqx', 'proxy'];
@@ -320,7 +321,7 @@ export async function novoProjeto(pastaBase, aoCriar) {
   escolher.className = 'btn';
   escolher.textContent = t('dialogo.escolher');
   escolher.addEventListener('click', async () => {
-    const resultado = await call('fs.pickFolder', { titulo: t('projeto.pasta'), inicial: pasta.value });
+    const resultado = await seletor.escolherPasta({ titulo: t('projeto.pasta'), inicial: pasta.value });
     if (resultado?.caminho) pasta.value = resultado.caminho;
   });
 
@@ -1282,7 +1283,7 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
   adicionarRaiz.className = 'btn';
   adicionarRaiz.textContent = t('config.adicionarRaiz');
   adicionarRaiz.addEventListener('click', async () => {
-    const resultado = await call('fs.pickFolder', { titulo: t('config.raizes'), inicial: raizes[0] ?? '' });
+    const resultado = await seletor.escolherPasta({ titulo: t('config.raizes'), inicial: raizes[0] ?? '' });
     if (resultado?.caminho && !raizes.includes(resultado.caminho)) {
       raizes.push(resultado.caminho);
       redesenharRaizes();
@@ -1487,9 +1488,10 @@ export async function abrirConfiguracoes(config, info, aoSalvar) {
   escolherHdri.className = 'btn';
   escolherHdri.textContent = t('config.matEscolherHdri');
   escolherHdri.addEventListener('click', async () => {
-    const escolha = await call('fs.pickFile', {
+    const escolha = await seletor.escolherArquivo({
       titulo: t('config.matEscolherHdri'),
-      filtro: 'HDRI (*.hdr;*.exr;*.tx)|*.hdr;*.exr;*.tx|Todos os arquivos (*.*)|*.*',
+      extensoes: ['hdr', 'exr', 'tx'],
+      inicial: config.MatHdri || matHdri.value || state.caminho || '',
     });
     if (escolha?.caminho) matHdri.value = escolha.caminho;
   });

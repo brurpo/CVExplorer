@@ -25,8 +25,10 @@ export function modal({ titulo, descricao, corpo, botoes = [], largo = false, ao
   const id = `modal-${++contadorModal}`;
   const raiz = document.getElementById('modal-raiz');
 
-  const anterior = raiz.firstElementChild;
-  anterior?.remove();
+  // Cada diálogo é uma camada própria: um modal pode abrir outro por cima (o seletor
+  // de arquivos dentro das Configurações, por exemplo) sem derrubar o de baixo.
+  const camada = document.createElement('div');
+  camada.className = 'modal-camada';
 
   const dialogo = document.createElement('div');
   dialogo.className = `dialogo${largo ? ' largo' : ''}`;
@@ -61,8 +63,10 @@ export function modal({ titulo, descricao, corpo, botoes = [], largo = false, ao
   const fechar = (resultado) => {
     if (fechado) return;
     fechado = true;
-    raiz.hidden = true;
-    raiz.replaceChildren();
+    camada.remove();
+    if (!raiz.firstElementChild) {
+      raiz.hidden = true;
+    }
     document.removeEventListener('keydown', aoTeclar, true);
     aoFechar?.(resultado);
   };
@@ -79,7 +83,11 @@ export function modal({ titulo, descricao, corpo, botoes = [], largo = false, ao
     rodape.appendChild(el);
   }
 
+  /** Só o diálogo do topo responde às teclas (o de baixo espera a vez). */
+  const noTopo = () => camada === raiz.lastElementChild;
+
   function aoTeclar(e) {
+    if (!noTopo()) return;
     if (e.key === 'Escape') {
       e.stopPropagation();
       e.preventDefault();
@@ -98,16 +106,19 @@ export function modal({ titulo, descricao, corpo, botoes = [], largo = false, ao
   }
 
   dialogo.append(cabecalho, conteudo, rodape);
-  raiz.replaceChildren(dialogo);
+  camada.appendChild(dialogo);
+  raiz.appendChild(camada);
   raiz.hidden = false;
   document.addEventListener('keydown', aoTeclar, true);
 
-  raiz.onclick = (e) => {
-    if (e.target === raiz) fechar();
+  camada.onclick = (e) => {
+    if (e.target === camada) fechar();
   };
 
   const focavel = conteudo.querySelector('input, select, textarea, button');
-  setTimeout(() => focavel?.focus(), 30);
+  setTimeout(() => {
+    if (noTopo()) focavel?.focus();
+  }, 30);
 
   return { fechar, elemento: dialogo, corpo: conteudo };
 }
