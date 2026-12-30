@@ -550,7 +550,10 @@ export async function carregarAmbiente(renderer, hdri) {
   pmrem.dispose();
   equirect.dispose?.();
 
-  const pronto = { textura: alvo.texture, alvo };
+  // `compartilhado`: o PMREM é do cache (por renderer), não de quem chamou. Quem aplica
+  // o ambiente na cena não pode descartar este alvo ao trocar de ambiente — o mesmo
+  // objeto volta do cache depois (descartado, a cena ficava sem luz).
+  const pronto = { textura: alvo.texture, alvo, compartilhado: true };
   porRenderer.set(hdri.url, pronto);
   return pronto;
 }

@@ -1350,6 +1350,16 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
   let ambienteGerado = null;
   let texturaPanorama = null;
 
+  /**
+   * Descarta o ambiente atual da cena, se for nosso. O do shaderball vem do cache do
+   * `material3d` (compartilhado entre materiais e trocas de ambiente) e não pode ser
+   * descartado: ele volta do cache na próxima aplicação e, descartado, a cena ficava
+   * sem luz — era o que acontecia ao clicar em "Redefinir" com o HDRI do material.
+   */
+  const descartarAmbiente = (gerado) => {
+    if (gerado?.alvo && !gerado.compartilhado) gerado.alvo.dispose();
+  };
+
   const contexto = {
     renderizador,
     canvas,
@@ -1399,7 +1409,9 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
       aplicarCamera();
     },
     definirAmbiente(gerado) {
-      if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
+      if (ambienteGerado !== gerado) {
+        descartarAmbiente(ambienteGerado);
+      }
       ambienteGerado = gerado;
       cena.environment = gerado.textura;
       aplicarCamera();
@@ -1443,7 +1455,7 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
       return;
     }
 
-    if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
+    descartarAmbiente(ambienteGerado);
     ambienteGerado = null;
 
     if (preferencias.ambiente === 'nenhum') {
@@ -1512,7 +1524,7 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
         // silencioso
       }
     });
-    if (ambienteGerado?.alvo) ambienteGerado.alvo.dispose();
+    descartarAmbiente(ambienteGerado);
     liberarMapasBolas();
     geometriaBola.dispose();
     bolaCromo.material.dispose();
