@@ -35,7 +35,7 @@ let modoTile = false;
 let maximizada = false;
 let temConteudo = false;
 
-const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'hdr', 'tx', 'tga', 'dpx'];
+const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'hdr', 'tx', 'tga', 'dpx', 'dds'];
 
 const LARGURA_PADRAO = 320;
 const LARGURA_MINIMA = 240;

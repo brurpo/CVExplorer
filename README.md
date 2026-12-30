@@ -105,7 +105,9 @@ No estilo do Explorer, sem lista de projetos:
   mouse. Pasta abre na navegação; arquivo abre no app padrão. Ficam em `config.json` → `Favoritos`.
 - **Este Computador**: unidades com **letra**, rótulo, espaço livre, **ícone** (disco empilhado em
   **amarelo** para local, globo em azul para rede) e o **tipo** (`Rede` para mapeadas/UNC, `Local`
-  para fixas). Pastas adicionadas em *Raízes* aparecem como pastas. Antes delas vêm as pastas do
+  para fixas). Unidades de **rede** também mostram o **espaço livre** (`GetDiskFreeSpaceEx` responde
+  em unidade mapeada como em disco local); só cai no rótulo `Rede` quando a unidade não responde.
+  Pastas adicionadas em *Raízes* aparecem como pastas. Antes delas vêm as pastas do
   perfil com ícone e **cor próprios** (nenhuma amarela, que é das pastas, nem azul, que é seleção):
   **Pessoal** violeta, **Área de Trabalho** verde, **Documentos** terracota, **Downloads** turquesa,
   **Imagens** rosa e **Vídeos** oliva.
@@ -342,7 +344,7 @@ um ícone genérico o app lê o **grupo de ícones do próprio PE** (`PrivateExt
 
 | Formato | Como é gerada |
 |---|---|
-| JPG, PNG, WEBP, GIF, BMP, TIFF, TGA, HEIC, JXL | Shell do Windows → Magick.NET |
+| JPG, PNG, WEBP, GIF, BMP, TIFF, TGA, DDS, HEIC, JXL | Shell do Windows → Magick.NET. O **DDS** (DXT1/3/5 e afins) não abre no Chromium: quem desenha miniatura, inspetor e prévia é o Magick, então o host converte; na visão combinada ele também entra como mapa de material (sufixo manda, como nos outros formatos) |
 | **PSD / PSB** | handler do Photoshop (Shell) → Magick.NET (composição achatada) |
 | **AI / PDF** | **pdf.js desenha a primeira página** (o `.ai` é um PDF por dentro). Os bytes vêm pelo bridge (`pdf.dados`), não pela URL de loopback — aquela é outra origem e o `fetch` do pdf.js é barrado. Sem página desenhável (protegido, corrompido), fica o **ícone de PDF** |
 | **SVG** | Magick.NET |
@@ -465,8 +467,24 @@ embutido) e a **exposição em EV** do shaderball; trocar qualquer uma refaz as 
 **Espaço abre o shaderball navegável.** Pressionar espaço numa textura de material (ou duplo
 clique na telha combinada) abre a prévia 3D com o shaderball já montado, com a mesma órbita dos
 modelos (esquerdo orbita, meio desloca, direito/roda dá zoom) e o controle de exposição da barra
-partindo do valor configurado. Nessa janela o botão **Ver tile / Ver imagem** troca entre o
+partindo do valor configurado. Nessa janela o botão **Ver imagem** troca entre o
 shaderball e a textura crua.
+
+**Barra de controles da prévia do espaço.** São duas linhas, em vez de tudo dividindo o mesmo
+espaço: na de cima ficam o **nome** do arquivo, a dica de órbita e as ações que agem sobre o
+arquivo (**Ver imagem**, **Redefinir** — ↺ com rótulo, no canto direito). Na de baixo, em grupos
+com rótulo e divisória, ficam os ajustes: **AMBIENTE** (lista + `Carregar HDRI…`), **EXPOSIÇÃO**
+(slider + valor + botão `0 EV` da própria exposição) e, no material, **Repetir** e **Relevo**.
+O **Redefinir** deixou de ficar colado no `0 EV` (parecia outro botão de exposição) e passou a
+limpar tudo de uma vez.
+
+**Ambiente do shaderball.** A lista de ambiente vale também para o material: `HDRI do material`
+(o mesmo `studio.exr` que desenha as miniaturas), os presets gerados na hora (**Estúdio**,
+**Pôr do sol**, **Noite**, **Neve / nublado**) ou um **HDRI carregado** pelo usuário
+(`.hdr/.exr/.tx`, pelo `Carregar HDRI…`). O arquivo escolhido fica em
+`cvexplorer:previa3d` (`ambienteMaterial`, `hdriMaterial`) e vale para as próximas prévias de
+material; o `Sem ambiente` não aparece no shaderball (o material vive só do ambiente e ficaria
+preto). O **Redefinir** volta para `HDRI do material` e esquece o arquivo carregado.
 
 **Tile no inspetor.** Selecionar uma textura que pertence a um material acrescenta o botão
 **Tile** no topo do painel da direita (e as linhas `Material` e `Mapas` na ficha): ele desenha o

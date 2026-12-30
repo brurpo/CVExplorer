@@ -140,6 +140,29 @@ public sealed class MiniaturaTests
     }
 
     [Fact]
+    public async Task DdsGeraPreviaNoInspetor()
+    {
+        // O Chromium não abre DDS; a prévia grande passa pelo Magick como as outras texturas.
+        var caminho = ArquivoTemp(".dds", Array.Empty<byte>());
+        try
+        {
+            using (var original = new MagickImage(new MagickColor(200, 60, 30), 64u, 32u))
+            {
+                original.Write(caminho, MagickFormat.Dds);
+            }
+
+            var (mime, dados) = await PreviewRenderer.RenderAsync(caminho, 512, ffmpeg: null);
+
+            Assert.Equal("image/jpeg", mime);
+            Assert.False(string.IsNullOrEmpty(dados));
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
+    }
+
+    [Fact]
     public void ChaveDoCacheMudaComTamanhoDataETamanhoPedido()
     {
         var data = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);

@@ -38,6 +38,12 @@ public sealed class MaterialServiceTests
         File.WriteAllBytes(Path.Combine(pasta, nome), imagem.ToByteArray(MagickFormat.Png));
     }
 
+    private static void Dds(string pasta, string nome)
+    {
+        using var imagem = new MagickImage(new MagickColor(120, 40, 20), 16, 16);
+        File.WriteAllBytes(Path.Combine(pasta, nome), imagem.ToByteArray(MagickFormat.Dds));
+    }
+
     private static JsonElement Json(object valor) =>
         JsonDocument.Parse(JsonSerializer.Serialize(valor)).RootElement;
 
@@ -192,5 +198,27 @@ public sealed class MaterialServiceTests
             .GetProperty("grupos")[0].GetProperty("chave").GetString();
 
         Assert.NotEqual(antes, depois);
+    }
+
+    [Fact]
+    public async Task MapaDdsEntraNoMaterialEConverteParaWebp()
+    {
+        var pasta = PastaTemp();
+        Dds(pasta, "parede_albedo.dds");
+
+        var servico = CriarServico(new AppSettings());
+        var resposta = Json(await servico.PrepararPastaAsync(pasta, CancellationToken.None));
+
+        var grupo = resposta.GetProperty("grupos")[0];
+        Assert.Equal("parede", grupo.GetProperty("nome").GetString());
+
+        // O navegador não abre DDS: o slot chega sem URL e o host converte sob demanda.
+        var slot = grupo.GetProperty("slots")[0];
+        Assert.Equal("albedo", slot.GetProperty("papel").GetString());
+        Assert.Equal(JsonValueKind.Null, slot.GetProperty("url").ValueKind);
+
+        var convertido = Json(await servico.TexturaAsync(slot.GetProperty("arquivo").GetString()!, CancellationToken.None));
+        Assert.True(convertido.GetProperty("ok").GetBoolean());
+        Assert.StartsWith("https://", convertido.GetProperty("url").GetString());
     }
 }

@@ -359,7 +359,7 @@ const formatarEv = (ev) => {
   return t('previa.exposicaoValor', { ev: texto });
 };
 
-let preferencias = { ambiente: 'estudio', exposicao: 1 };
+let preferencias = { ambiente: 'estudio', ambienteMaterial: 'material', exposicao: 1 };
 try {
   const salvo = JSON.parse(localStorage.getItem(CHAVE_PREFERENCIAS) ?? 'null');
   if (salvo) preferencias = { ...preferencias, ...salvo };
@@ -458,6 +458,10 @@ function prepararBarra() {
   const acoes = document.getElementById('previa-rapida-acoes');
   if (!acoes || !atual) return;
 
+  const controles = document.getElementById('previa-rapida-controles');
+  const grupoAmbiente = document.getElementById('previa-grupo-ambiente');
+  const grupoMaterial = document.getElementById('previa-grupo-material');
+  const separadorAcoes = document.getElementById('previa-acoes-sep');
   const seletor = document.getElementById('previa-ambiente');
   const hdri = document.getElementById('previa-hdri');
   const exposicao = document.getElementById('previa-exposicao');
@@ -480,6 +484,8 @@ function prepararBarra() {
   const ehImagem = atual.categoria !== 'modelo3d' && atual.categoria !== 'video';
   // Exposição só existe onde há renderer: modelos, splats, o ambiente lat-long e o material.
   const podeExpor = eh3d || atual.modo === 'ambiente' || ehMaterial;
+  // O shaderball também escolhe o ambiente: o HDRI do app, um preset ou um arquivo do usuário.
+  const podeAmbiente = eh3d || ehMaterial;
 
   /** Reflete o fator salvo no slider (EV), no texto e no botão de reset. */
   const atualizarExposicaoUi = () => {
@@ -490,6 +496,13 @@ function prepararBarra() {
   };
 
   if (seletor && seletor.options.length === 0) {
+    // "HDRI do material" (o mesmo que desenha as miniaturas) só existe no shaderball.
+    const opcaoMaterial = document.createElement('option');
+    opcaoMaterial.value = 'material';
+    opcaoMaterial.textContent = t('previa.ambienteMaterial');
+    opcaoMaterial.hidden = true;
+    seletor.appendChild(opcaoMaterial);
+
     for (const preset of ambiente.PRESETS) {
       const opcao = document.createElement('option');
       opcao.value = preset.chave;
@@ -500,23 +513,40 @@ function prepararBarra() {
     // HDRI carregado pelo usuário entra como opção extra.
     const opcao = document.createElement('option');
     opcao.value = 'hdri';
-    opcao.textContent = 'HDRI carregado';
+    opcao.textContent = t('previa.ambienteHdri');
     opcao.hidden = true;
     seletor.appendChild(opcao);
   }
 
   if (seletor) {
-    seletor.value = atual.hdriTextura ? 'hdri' : preferencias.ambiente;
-    seletor.closest('.previa-campo').hidden = !eh3d;
+    const opcaoMaterial = seletor.querySelector('option[value="material"]');
+    const opcaoNenhum = seletor.querySelector('option[value="nenhum"]');
+    const opcaoHdri = seletor.querySelector('option[value="hdri"]');
+
+    // "Sem ambiente" deixaria o shaderball preto (o material vive só do ambiente).
+    if (opcaoMaterial) opcaoMaterial.hidden = !ehMaterial;
+    if (opcaoNenhum) opcaoNenhum.hidden = ehMaterial;
+
+    if (ehMaterial) {
+      const escolha = preferencias.ambienteMaterial ?? 'material';
+      const temCustom = escolha === 'hdri' && Boolean(atual.hdriFonte || preferencias.hdriMaterial);
+      seletor.value = temCustom ? 'hdri' : (escolha === 'material' || escolha === 'hdri' ? 'material' : escolha);
+      if (opcaoHdri) opcaoHdri.hidden = !temCustom;
+    } else {
+      seletor.value = atual.hdriTextura ? 'hdri' : preferencias.ambiente;
+      if (opcaoHdri) opcaoHdri.hidden = !atual.hdriTextura;
+    }
   }
 
-  if (hdri) hdri.hidden = !eh3d;
+  if (grupoAmbiente) grupoAmbiente.hidden = !podeAmbiente;
+  if (hdri) hdri.hidden = !podeAmbiente;
   if (campoExposicao) campoExposicao.hidden = !podeExpor;
   if (exposicaoReset) exposicaoReset.hidden = !podeExpor;
   if (resetar) {
     resetar.hidden = !podeExpor;
     resetar.onclick = () => resetarAjustes();
   }
+  if (controles) controles.hidden = !podeExpor;
   atualizarExposicaoUi();
 
   if (dica) {
@@ -568,6 +598,12 @@ function prepararBarra() {
     };
   }
 
+  if (grupoMaterial) {
+    const temAlgum = Boolean(repeticaoCampo && !repeticaoCampo.hidden)
+      || Boolean(relevoCampo && !relevoCampo.hidden);
+    grupoMaterial.hidden = !temAlgum;
+  }
+
   if (latlong) {
     latlong.hidden = !ehImagem || ehMaterial;
     const emAmbiente = atual.modo === 'ambiente';
@@ -604,10 +640,23 @@ function prepararBarra() {
 
   if (seletor) {
     seletor.onchange = () => {
+      if (ehMaterial) {
+        preferencias.ambienteMaterial = seletor.value;
+        salvarPreferencias();
+        atual?.aplicarAmbiente?.();
+        return;
+      }
+
       preferencias.ambiente = seletor.value;
       salvarPreferencias();
       atual?.aplicarAmbiente?.();
     };
+  }
+
+  // A divisória antes do "Redefinir" só faz sentido com outro botão do lado esquerdo.
+  if (separadorAcoes) {
+    const temOutroBotao = Boolean(tile && !tile.hidden) || Boolean(latlong && !latlong.hidden);
+    separadorAcoes.hidden = resetar?.hidden !== false || !temOutroBotao;
   }
 
   if (hdri) {
@@ -653,6 +702,8 @@ function prepararBarra() {
  */
 async function resetarAjustes() {
   preferencias.ambiente = 'estudio';
+  preferencias.ambienteMaterial = 'material';
+  delete preferencias.hdriMaterial;
   preferencias.exposicao = 1;
   salvarPreferencias();
 
@@ -663,6 +714,7 @@ async function resetarAjustes() {
 
   if (atual) {
     atual.hdriTextura = null;
+    atual.hdriFonte = null;
     atual.aplicarExposicao?.(1);
     atual.aplicarAmbiente?.();
     atual.ajustarRepeticao?.(repeticaoTextura.ler());
@@ -778,10 +830,47 @@ async function abrirMaterial(caminho, deteccao) {
         contexto.redesenhar();
       };
 
-      const ambientePronto = await material3d
-        .carregarAmbiente(contexto.renderizador, hdri)
-        .catch(() => null);
-      if (ambientePronto) contexto.definirAmbiente(ambientePronto);
+      // Ambiente do shaderball: o HDRI do app (o mesmo das miniaturas), um dos presets
+      // gerados na hora ou um HDRI carregado pelo usuário — a escolha é da barra.
+      const aplicarAmbiente = async () => {
+        const escolha = preferencias.ambienteMaterial ?? 'material';
+
+        if (escolha === 'hdri') {
+          try {
+            let fonte = atual.hdriFonte;
+            if (!fonte && preferencias.hdriMaterial) {
+              const preparado = await call('fs.hdriUrl', { caminho: preferencias.hdriMaterial });
+              if (preparado?.url) {
+                fonte = { url: preparado.url, extensao: preparado.extensao };
+                atual.hdriFonte = fonte;
+              }
+            }
+            if (!fonte) throw new Error(t('previa.semHdr'));
+            const pronto = await material3d.carregarAmbiente(contexto.renderizador, fonte);
+            if (pronto) contexto.definirAmbiente(pronto);
+            return;
+          } catch (erro) {
+            console.error('HDRI do material', erro?.message ?? erro);
+            preferencias.ambienteMaterial = 'material';
+            salvarPreferencias();
+            prepararBarra();
+          }
+        }
+
+        if (escolha && escolha !== 'material' && escolha !== 'hdri') {
+          const gerado = ambiente.gerarPreset(contexto.renderizador, escolha);
+          if (gerado.textura) {
+            contexto.definirAmbiente(gerado);
+            return;
+          }
+        }
+
+        const pronto = await material3d.carregarAmbiente(contexto.renderizador, hdri).catch(() => null);
+        if (pronto) contexto.definirAmbiente(pronto);
+      };
+
+      atual.aplicarAmbiente = () => aplicarAmbiente();
+      await aplicarAmbiente();
     },
   });
 
@@ -1384,6 +1473,18 @@ function iniciarCena({ aoPreparar, semModelo = false, semReferencias = false, se
   atual.carregarHdri = async (caminho) => {
     const preparado = await call('fs.hdriUrl', { caminho });
     if (!preparado?.url) throw new Error(t('previa.semHdr'));
+
+    // Shaderball: o arquivo vira a fonte do ambiente do material (PMREM pelo
+    // `material3d`), guardado na preferência para a próxima prévia de material.
+    if (atual.modo === 'material') {
+      atual.hdriFonte = { url: preparado.url, extensao: preparado.extensao };
+      preferencias.ambienteMaterial = 'hdri';
+      preferencias.hdriMaterial = caminho;
+      salvarPreferencias();
+      await atual.aplicarAmbiente?.();
+      return;
+    }
+
     atual.hdriTextura = await ambiente.carregarHdri(preparado.url, preparado.extensao);
     preferencias.ambiente = 'hdri';
     salvarPreferencias();

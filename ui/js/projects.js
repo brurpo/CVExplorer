@@ -247,10 +247,17 @@ async function carregarDiscos(mostrarErro) {
       const etiqueta = disco.nome && disco.nome !== disco.letra ? disco.nome : '';
       const tipo = disco.tipo === 'rede' ? t('lateral.rede') : t('lateral.local');
 
+      // Unidade de rede também mostra o espaço livre: o Windows informa o tamanho
+      // das unidades mapeadas como qualquer outra. Só cai no rótulo do tipo quando
+      // a unidade não responde.
+      const livre = disco.livre > 0 && disco.livreTexto && disco.livreTexto !== '—'
+        ? disco.livreTexto
+        : '';
+
       const item = criarItem({
         rotulo: etiqueta ? `${letra} ${etiqueta}` : (letra || disco.nome),
-        detalhe: disco.tipo === 'rede' ? tipo : (disco.livreTexto ?? tipo),
-        titulo: `${disco.caminho} — ${tipo}`,
+        detalhe: livre || tipo,
+        titulo: livre ? `${disco.caminho} — ${tipo} · ${livre} livres` : `${disco.caminho} — ${tipo}`,
         caminho: disco.caminho,
         classe: disco.tipo === 'rede' ? 'disco rede' : 'disco',
         aoClicar: () => navegar(disco.caminho),

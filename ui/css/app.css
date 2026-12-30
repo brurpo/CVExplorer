@@ -1600,7 +1600,8 @@ body[data-modo="previa"] {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 10px;
-  padding: 8px 12px;
+  min-height: 40px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--barra);
 }
@@ -1609,8 +1610,58 @@ body[data-modo="previa"] {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   margin-left: auto;
+}
+
+.previa-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border-strong);
+}
+
+/*
+ * Os controles dos ajustes ficam numa linha própria, em grupos com rótulo: a linha de
+ * cima é só o arquivo (nome) e o que age sobre ele (Ver imagem, Redefinir). Antes tudo
+ * dividia o mesmo espaço e o "Redefinir" ficava colado no "0 EV", parecendo outro
+ * botão de exposição.
+ */
+.previa-rapida-controles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
+.previa-grupo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding-right: 14px;
+}
+
+.previa-grupo[hidden] { display: none; }
+
+/* Divisória só entre grupos visíveis: o primeiro visível fica sem. */
+.previa-grupo:not([hidden]) ~ .previa-grupo:not([hidden]) {
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+
+.previa-grupo:not([hidden]):last-child { padding-right: 0; }
+
+.previa-grupo-rotulo {
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .previa-campo {
@@ -1632,10 +1683,14 @@ body[data-modo="previa"] {
   font-size: 11px;
 }
 
-.previa-campo input[type="range"] {
+.previa-campo input[type="range"],
+.previa-grupo input[type="range"] {
   width: 150px;
   accent-color: var(--accent);
 }
+
+#previa-grupo-material { gap: 12px; }
+#previa-grupo-material input[type="range"] { width: 104px; }
 
 .previa-exposicao-valor {
   min-width: 62px;
@@ -1644,7 +1699,12 @@ body[data-modo="previa"] {
   text-align: right;
 }
 
+.previa-valor-curto { min-width: 26px; }
+
 .previa-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 22px;
   padding: 0 8px;
   font-size: 11px;
@@ -1656,16 +1716,27 @@ body[data-modo="previa"] {
   color: var(--accent);
 }
 
+.previa-icone {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .previa-rapida-nome {
   overflow: hidden;
-  color: var(--text-2);
+  color: var(--text);
   font-size: 12px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .previa-rapida-dica {
-  flex: 1 1 auto;
+  flex: 1 1 120px;
   min-width: 0;
   overflow: hidden;
   color: var(--muted-2);

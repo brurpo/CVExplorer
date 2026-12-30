@@ -85,6 +85,8 @@
   "toast.extraindoCopia": "Extraindo {n} item(ns) para copiar…",
   "previa.dica3d": "Arraste: esquerdo orbita · meio desloca · direito ou roda dá zoom",
   "previa.ambiente": "Ambiente",
+  "previa.ambienteMaterial": "HDRI do material",
+  "previa.ambienteHdri": "HDRI carregado",
   "previa.carregarHdri": "Carregar HDRI…",
   "previa.exposicao": "Exposição",
   "previa.exposicaoReset": "Redefinir exposição para 0 EV",

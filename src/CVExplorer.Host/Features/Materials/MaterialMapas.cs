@@ -62,7 +62,7 @@ public static class MaterialMapas
 {
     public static readonly HashSet<string> Extensoes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".tga", ".exr", ".hdr", ".webp", ".bmp", ".tx",
+        ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".tga", ".exr", ".hdr", ".webp", ".bmp", ".tx", ".dds",
     };
 
     private readonly record struct Frase(string[] Tokens, PapelMapa Papel, int Prioridade);
