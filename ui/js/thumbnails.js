@@ -1,6 +1,7 @@
 import { call } from './bridge.js';
 import * as thumb3d from './thumb3d.js';
 import * as thumbPdf from './thumbPdf.js';
+import * as texturaComprimida from './texturaComprimida.js';
 
 const cache = new Map();
 const falhas = new Set();
@@ -22,6 +23,11 @@ let ativosPdf = 0;
 const MAX_PDF = 3;
 const filaPdf = [];
 
+// .ktx2/.pkm: decodificacao na interface (transcoder Basis / blocos ETC), fila curta.
+let ativosTextura = 0;
+const MAX_TEXTURA = 2;
+const filaTextura = [];
+
 function chave(item) {
   return `${item.Caminho ?? item.caminho}|${item.Modificado ?? item.modificado}`;
 }
@@ -37,6 +43,7 @@ export function limparCache() {
   fila.length = 0;
   fila3d.length = 0;
   filaPdf.length = 0;
+  filaTextura.length = 0;
 }
 
 /**
@@ -134,6 +141,19 @@ function bombear() {
           return;
         }
 
+        // Textura comprimida (.ktx2/.pkm): a interface decodifica e devolve o WebP.
+        if (resposta?.renderizar === 'textura' && resposta.arquivoUrl) {
+          filaTextura.push({
+            k,
+            url: resposta.arquivoUrl,
+            chave: resposta.chave,
+            ext: resposta.ext ?? (pedido.item.Nome ?? pedido.item.nome ?? '').split('.').pop(),
+            tamanho: pedido.tamanho,
+          });
+          bombearTextura();
+          return;
+        }
+
         registrarFalha(k);
       })
       .catch(() => registrarFalha(k))
@@ -196,6 +216,29 @@ function bombearPdf() {
       .finally(() => {
         ativosPdf--;
         bombearPdf();
+      });
+  }
+}
+
+function bombearTextura() {
+  while (ativosTextura < MAX_TEXTURA && filaTextura.length > 0) {
+    const pedido = filaTextura.shift();
+    ativosTextura++;
+
+    texturaComprimida
+      .miniatura(pedido.url, pedido.ext, pedido.tamanho)
+      .then((dados) => call('thumb.salvar', { chave: pedido.chave, dados }))
+      .then((resposta) => {
+        if (resposta?.ok && resposta.url) concluir(pedido.k, resposta.url);
+        else registrarFalha(pedido.k);
+      })
+      .catch((erro) => {
+        console.error('miniatura de textura falhou', pedido.ext, erro?.message ?? erro);
+        registrarFalha(pedido.k);
+      })
+      .finally(() => {
+        ativosTextura--;
+        bombearTextura();
       });
   }
 }

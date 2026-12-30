@@ -1,3 +1,5 @@
+using CVExplorer.Host;
+using CVExplorer.Host.Features.Media;
 using CVExplorer.Host.Features.Thumbnails;
 using ImageMagick;
 using ImageMagick.Drawing;
@@ -33,6 +35,49 @@ public sealed class MiniaturaTests
     public void OutrosFormatosNaoPassamPeloRenderizador3d(string nome)
     {
         Assert.False(ThumbnailService.EhModelo3D(nome));
+    }
+
+    [Theory]
+    [InlineData("a.ktx2")]
+    [InlineData("a.PKM")]
+    public void TexturasComprimidasSaoDesenhadasPeloApp(string nome)
+    {
+        // KTX2 (Basis/BC) e .pkm (ETC) não têm decoder no host: a interface desenha.
+        Assert.True(ThumbnailService.EhTexturaComprimida(nome));
+        Assert.False(ThumbnailService.EhModelo3D(nome));
+    }
+
+    [Theory]
+    [InlineData("a.png")]
+    [InlineData("a.dds")]
+    [InlineData("a.tx")]
+    public void OutrasTexturasNaoPassamPeloDecoderDoApp(string nome)
+    {
+        Assert.False(ThumbnailService.EhTexturaComprimida(nome));
+    }
+
+    [Theory]
+    [InlineData("a.ktx2")]
+    [InlineData("a.pkm")]
+    public async Task PedidoDeTexturaComprimidaVoltaParaADesenharNaInterface(string nome)
+    {
+        AppPaths.EnsureCreated();
+        var settings = new AppSettings();
+        var servico = new ThumbnailService(settings, new FfmpegLocator(settings));
+        var caminho = ArquivoTemp(nome, [0x50, 0x4B, 0x4D, 0x20]);
+
+        try
+        {
+            var resultado = await servico.RequestAsync(
+                caminho, 4, File.GetLastWriteTime(caminho), 256, CancellationToken.None);
+
+            Assert.False(resultado.Pronta);
+            Assert.Equal("textura", resultado.Renderizar);
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
     }
 
     [Fact]

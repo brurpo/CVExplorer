@@ -20,7 +20,8 @@ public sealed class ThumbnailResult
 
     /// <summary>
     /// Formato que a interface desenha (e devolve com thumb.salvar):
-    /// "3d" para modelos (three.js) e "pdf" para .ai/.pdf compativeis (pdf.js).
+    /// "3d" para modelos (three.js), "pdf" para .ai/.pdf compativeis (pdf.js) e
+    /// "textura" para .ktx2/.pkm (KTX2Loader/ETC2).
     /// </summary>
     public string? Renderizar { get; set; }
 }
@@ -51,7 +52,20 @@ public sealed class ThumbnailService
         ".usd", ".usda", ".usdc", ".abc",
     };
 
+    /// <summary>
+    /// Texturas comprimidas: KTX2 (Basis/BC) precisa do transcoder do three.js e o .pkm
+    /// é ETC1/ETC2/EAC — nenhum dos dois tem decoder no host nem no Magick, então o
+    /// desenho acontece na interface, como nos modelos 3D.
+    /// </summary>
+    private static readonly HashSet<string> TexturasComprimidas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".ktx2", ".pkm",
+    };
+
     public static bool EhModelo3D(string caminho) => Modelos3D.Contains(Path.GetExtension(caminho));
+
+    public static bool EhTexturaComprimida(string caminho) =>
+        TexturasComprimidas.Contains(Path.GetExtension(caminho));
 
     /// <summary>.ai salvo com "PDF compatible" e PDF de verdade: da para desenhar sem Illustrator.</summary>
     public static bool EhDocumentoPdf(string caminho)
@@ -169,6 +183,12 @@ public sealed class ThumbnailService
         if (EhDocumentoPdf(caminho))
         {
             return new ThumbnailResult { Chave = chave, Pronta = false, Renderizar = "pdf" };
+        }
+
+        // .ktx2/.pkm: a interface decodifica (KTX2Loader/ETC2) e devolve o WebP.
+        if (EhTexturaComprimida(caminho))
+        {
+            return new ThumbnailResult { Chave = chave, Pronta = false, Renderizar = "textura" };
         }
 
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);

@@ -199,11 +199,26 @@ public sealed class CancellationRegistry
 
     public void Cancel(string operacaoId)
     {
+        if (string.IsNullOrEmpty(operacaoId))
+        {
+            return;
+        }
+
         lock (_gate)
         {
-            if (_map.TryGetValue(operacaoId, out var cts))
+            if (!_map.Remove(operacaoId, out var cts))
+            {
+                return;
+            }
+
+            try
             {
                 cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // O comando ja terminou e o `using` do IpcBridge descartou o CTS: cancelar
+                // depois disso (a interface cancela o opId ao sair da pasta/selecao) e inofensivo.
             }
         }
     }

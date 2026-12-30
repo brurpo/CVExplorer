@@ -165,8 +165,10 @@ No estilo do Explorer, sem lista de projetos:
   favoritos) na lateral, migalhas clicáveis, a mesma lista do explorador (`fs.list` em lotes,
   pastas primeiro, ordenação natural), filtro por extensão com **Mostrar todos os arquivos**,
   setas e `Backspace` pelo teclado, duplo clique entra na pasta (ou confirma o arquivo), `Esc`
-  cancela. Os diálogos **empilham** (`ui.modal` cria uma camada por diálogo): o seletor aberto de
-  dentro das Configurações fecha só a si mesmo e o diálogo de baixo continua intacto.
+  cancela. O botão de visão alterna **lista ↔ miniaturas** (as mesmas imagens do explorador, pela
+  mesma fila e cache de miniaturas) e a escolha fica guardada. Os diálogos **empilham** (`ui.modal`
+  cria uma camada por diálogo): o seletor aberto de dentro das Configurações fecha só a si mesmo e
+  o diálogo de baixo continua intacto.
 - **Renomear no próprio item**: `F2`, *Renomear* no menu de contexto ou um clique simples já com o
   item selecionado e o ponteiro parado (atraso configurável) abrem o editor sobre o nome, com a
   extensão fora da seleção; `Enter` confirma, `Esc` cancela e clicar fora confirma, como no Explorer.
@@ -354,6 +356,7 @@ um ícone genérico o app lê o **grupo de ícones do próprio PE** (`PrivateExt
 |---|---|
 | JPG, PNG, WEBP, GIF, BMP, TIFF, TGA, DDS, HEIC, JXL | Shell do Windows → Magick.NET. O **DDS** (DXT1/3/5 e afins) não abre no Chromium: quem desenha miniatura, inspetor e prévia é o Magick, então o host converte; na visão combinada ele também entra como mapa de material (sufixo manda, como nos outros formatos) |
 | **PSD / PSB** | handler do Photoshop (Shell) → Magick.NET (composição achatada) |
+| **KTX2 / PKM** | textura comprimida, desenhada **na interface** (o host não tem decoder e o Magick não abre esses contêineres). O `.ktx2` passa pelo `KTX2Loader` do three.js com o **transcoder Basis** (`ui/vendor/three/.../libs/basis`): Base ETC1S/UASTC e os formatos crus suportados; no WebView2 o transcode sai em BC1/BC3/BC7 e a textura é desenhada num quad para virar imagem — sem formato comprimido disponível, o transcoder cai para RGBA32 e a leitura é direta da memória. O `.pkm` (ETC1, ETC2 RGB/RGBA/RGBA1 e EAC R/RG — `ui/js/etc2.js`) é decodificado bloco a bloco: o WebView2 no desktop não expõe as extensões ETC. Miniatura, inspetor, prévia do espaço e "ver como ambiente" usam os mesmos decoders, e o `.pkm`/`.ktx2` também abre na **visão em miniaturas do seletor** do app |
 | **AI / PDF** | **pdf.js desenha a primeira página** (o `.ai` é um PDF por dentro). Os bytes vêm pelo bridge (`pdf.dados`), não pela URL de loopback — aquela é outra origem e o `fetch` do pdf.js é barrado. Sem página desenhável (protegido, corrompido), fica o **ícone de PDF** |
 | **SVG** | Magick.NET |
 | **EXR / HDR / TX** | HDR é luz linear: o ffmpeg reduz o arquivo durante a leitura (um panorama 16k não cabe inteiro na memória) e o Magick.NET realça a exposição e converte para sRGB. O `.tx` do maketx não tem coder próprio — o formato sai do cabeçalho (TIFF ou EXR). No **TIFF float tiled** (deflate + preditor de ponto flutuante) o Magick do app não serve: ele é Q8 e achataria tudo em [0,1] antes do realce, então esses arquivos são lidos por um decodificador próprio (`TiffFloatReader`: tiles, preditor 2/3, float32/half) que preserva os valores e alimenta tanto a miniatura quanto o visualizador de ambiente. A miniatura reduz em luz linear e expõe pela **mediana da luminância** (como uma câmera fotometrando a cena) — normalizar pelo pico escureceria tudo e, por canal, trocaria a cor do céu. O EXR tiled com mips, que o Magick recusa, é aberto pelo ffmpeg |
@@ -551,9 +554,10 @@ Requisições repetidas do mesmo arquivo são deduplicadas por chave (uma geraç
 grade pedindo duas vezes), e o arquivo 3D é servido ao renderizador por HTTP em loopback, sem
 copiar bytes para a memória do app.
 
-Bibliotecas embarcadas para desenhar miniaturas: **three.js** (MIT, ~1 MB em `ui/vendor/three`)
-e **pdf.js** (Apache-2.0, ~1,6 MB em `ui/vendor/pdfjs`). Ambas ficam no repositório — nada de CDN,
-então miniatura de 3D/PDF funciona offline.
+Bibliotecas embarcadas para desenhar miniaturas: **three.js** (MIT, ~1 MB em `ui/vendor/three`),
+**pdf.js** (Apache-2.0, ~1,6 MB em `ui/vendor/pdfjs`) e o **transcoder Basis Universal** que o
+`KTX2Loader` carrega (`basis_transcoder.js` + `.wasm`, Apache-2.0, ~580 KB). Todas ficam no
+repositório — nada de CDN, então miniatura de 3D/PDF/KTX2 funciona offline.
 
 ---
 

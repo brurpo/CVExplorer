@@ -1535,6 +1535,14 @@ body.arrastando .row, body.arrastando .telha { cursor: grabbing; }
 
 .seletor-filtro[hidden] { display: none; }
 
+.seletor-visao {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+}
+
+.seletor-visao svg { width: 14px; height: 14px; }
+
 .seletor-lista {
   flex: 1;
   min-height: 0;
@@ -1542,6 +1550,62 @@ body.arrastando .row, body.arrastando .telha { cursor: grabbing; }
   overflow-y: auto;
   outline: none;
 }
+
+/* Visão em miniaturas: a mesma grade do explorador, com a imagem real do arquivo. */
+.seletor-lista.miniaturas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  align-content: start;
+  gap: 8px;
+  padding: 10px;
+}
+
+.seletor-lista.miniaturas .seletor-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid transparent;
+  text-align: center;
+}
+
+.seletor-lista.miniaturas .seletor-item.selecionado {
+  border-color: var(--accent);
+}
+
+.seletor-lista.miniaturas .seletor-icone {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+
+.seletor-lista.miniaturas .seletor-icone > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.seletor-lista.miniaturas .seletor-icone > svg {
+  width: 52px;
+  height: 52px;
+}
+
+.seletor-lista.miniaturas .seletor-nome {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.seletor-lista.miniaturas .seletor-meta { display: none; }
+.seletor-lista.miniaturas .seletor-vazio { grid-column: 1 / -1; }
 
 .seletor-item {
   display: flex;

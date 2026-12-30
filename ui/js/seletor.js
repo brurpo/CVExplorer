@@ -2,6 +2,7 @@ import { call, on } from './bridge.js';
 import { t } from './i18n.js';
 import * as fmt from './format.js';
 import * as ui from './ui.js';
+import * as thumbs from './thumbnails.js';
 import { icone, iconeEspecial, iconeUnidade } from './icons.js';
 import { state } from './state.js';
 
@@ -11,11 +12,14 @@ import { state } from './state.js';
  * Antes o HDRI do shaderball, as pastas de projeto e os favoritos abriam a janela do
  * Windows (`OpenFileDialog`/`FolderBrowserDialog`), que não tem nada a ver com o resto
  * da interface: aqui o diálogo usa a mesma lista de diretórios do explorador
- * (`fs.list` em lotes), com os locais na lateral, migalhas no topo e filtro por
- * extensão embaixo.
+ * (`fs.list` em lotes), com os locais na lateral, migalhas no topo, filtro por
+ * extensão e a visão em miniaturas (as mesmas imagens do explorador, pelo cache de
+ * miniaturas do app).
  */
 
 let ultimaPasta = '';
+
+const CHAVE_MINIATURAS = 'cvexplorer:seletorMiniaturas';
 
 const natural = (a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
 
@@ -26,7 +30,24 @@ function normalizar(bruto) {
     caminho: String(bruto.Caminho ?? bruto.caminho ?? ''),
     pasta: Boolean(bruto.Pasta ?? bruto.pasta),
     tamanho: Number(bruto.Tamanho ?? bruto.tamanho ?? 0),
+    modificado: bruto.Modificado ?? bruto.modificado ?? '',
   };
+}
+
+function leMiniaturas() {
+  try {
+    return localStorage.getItem(CHAVE_MINIATURAS) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function salvaMiniaturas(valor) {
+  try {
+    localStorage.setItem(CHAVE_MINIATURAS, valor ? '1' : '0');
+  } catch {
+    // sem localStorage: vale só nesta sessão
+  }
 }
 
 /** O `fs.stat` devolve `pasta: false` e datas zeradas quando o caminho não existe. */
@@ -139,6 +160,7 @@ function abrir({ modo, titulo, extensoes, inicial }) {
     let opId = null;
     let carregando = false;
     let erro = '';
+    let miniaturas = leMiniaturas();
     const desligar = [];
 
     const corpo = document.createElement('div');
@@ -184,7 +206,28 @@ function abrir({ modo, titulo, extensoes, inicial }) {
     filtro.append(filtroCheck, document.createTextNode(t('seletor.todosArquivos')));
     filtro.hidden = modo === 'pasta' || filtroExt.length === 0;
 
-    topo.append(subir, migalhasEl, filtro);
+    const ICONE_GRADE = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>';
+    const ICONE_LISTA = '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none" /><circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none" /></svg>';
+
+    // Alterna lista ↔ miniaturas (as mesmas imagens do explorador, com cache).
+    const visao = document.createElement('button');
+    visao.type = 'button';
+    visao.className = 'icon-btn seletor-visao';
+    visao.addEventListener('click', () => {
+      miniaturas = !miniaturas;
+      salvaMiniaturas(miniaturas);
+      aplicarVisao();
+      desenharItens();
+    });
+
+    const aplicarVisao = () => {
+      itensEl.classList.toggle('miniaturas', miniaturas);
+      visao.innerHTML = miniaturas ? ICONE_LISTA : ICONE_GRADE;
+      visao.title = miniaturas ? t('seletor.verLista') : t('seletor.verMiniaturas');
+      visao.setAttribute('aria-label', visao.title);
+    };
+
+    topo.append(subir, migalhasEl, visao, filtro);
 
     const itensEl = document.createElement('div');
     itensEl.className = 'seletor-lista';
@@ -263,6 +306,24 @@ function abrir({ modo, titulo, extensoes, inicial }) {
       ico.className = 'seletor-icone';
       ico.dataset.cat = item.pasta ? 'pasta' : fmt.categoria(ext);
       ico.innerHTML = item.pasta ? icone('pasta', '') : icone(fmt.categoria(ext), ext);
+
+      // Na visão em miniaturas o arquivo mostra a imagem de verdade: mesma fila e
+      // mesmo cache do explorador (Shell, Magick, HDR, 3D e PDF). A pasta fica com o
+      // desenho do acervo, que já é o PNG grande. Trocar o conteúdo de um item ainda
+      // fora do documento é válido (a grade é montada num fragmento antes de entrar).
+      if (miniaturas && !item.pasta) {
+        const aplicar = (url) => {
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = '';
+          img.draggable = false;
+          ico.replaceChildren(img);
+        };
+
+        const pronta = thumbs.emCache(item);
+        if (pronta) aplicar(pronta);
+        else thumbs.solicitar(item, 192, aplicar);
+      }
 
       const nome = document.createElement('span');
       nome.className = 'seletor-nome';
@@ -547,6 +608,7 @@ function abrir({ modo, titulo, extensoes, inicial }) {
     botaoOk = dialogo.elemento.querySelector('.dialogo-rodape .btn.primario');
     if (botaoOk) botaoOk.disabled = true;
 
+    aplicarVisao();
     desenharTopo();
     desenharItens();
     setTimeout(() => itensEl.focus(), 40);

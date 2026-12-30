@@ -152,4 +152,21 @@ public sealed class CancelamentoPorOperacaoTests
 
         Assert.True(cts.IsCancellationRequested);
     }
+
+    [Fact]
+    public void CancelarDepoisDeFechadaNaoEstoura()
+    {
+        var registro = new CancellationRegistry();
+
+        using (registro.Create("conv-3"))
+        {
+            // O comando terminou e o `using` do IpcBridge descartou o CTS.
+        }
+
+        // A interface cancela o opId ao trocar de pasta/fechar o diálogo, já sem operação:
+        // isso não pode estourar nem sujar o log.
+        registro.Cancel("conv-3");
+        registro.Cancel("conv-inexistente");
+        registro.Cancel(string.Empty);
+    }
 }

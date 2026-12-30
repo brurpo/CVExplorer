@@ -9,6 +9,7 @@ import * as material3d from './material3d.js';
 import * as repeticaoTextura from './repeticaoTextura.js';
 import * as deslocamentoTextura from './deslocamentoTextura.js';
 import * as ajustesPrevia from './ajustesPrevia.js';
+import * as texturaComprimida from './texturaComprimida.js';
 
 const painel = document.getElementById('preview');
 const divisor = document.getElementById('divisor-preview');
@@ -35,7 +36,7 @@ let modoTile = false;
 let maximizada = false;
 let temConteudo = false;
 
-const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'hdr', 'tx', 'tga', 'dpx', 'dds'];
+const IMAGENS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tif', 'tiff', 'psd', 'psb', 'exr', 'hdr', 'tx', 'tga', 'dpx', 'dds', 'ktx2', 'pkm'];
 
 const LARGURA_PADRAO = 320;
 const LARGURA_MINIMA = 240;
@@ -434,8 +435,10 @@ export async function mostrar(items) {
 
   corpoEl.appendChild(spinner());
 
+  let dimensoes = null;
+
   if (IMAGENS.includes(ext)) {
-    await mostrarImagem(caminho, nome);
+    dimensoes = await mostrarImagem(caminho, nome);
     imagemAtual = { caminho, nome };
 
     // Textura que faz parte de um material: habilita o "Tile" (shaderball) e mostra
@@ -453,24 +456,40 @@ export async function mostrar(items) {
   }
 
   if (token !== selecaoToken) return;
-  await preencherMeta(item, caminho, ext);
+  const extras = dimensoes
+    ? [[t('preview.dimensoes'), `${dimensoes.largura} × ${dimensoes.altura}`]]
+    : [];
+  await preencherMeta(item, caminho, ext, extras);
 }
 
 async function mostrarImagem(caminho, nome) {
   try {
+    // .ktx2/.pkm são texturas comprimidas: Magick não abre esses contêineres, então a
+    // imagem é desenhada aqui (KTX2Loader/ETC2) e devolve também as dimensões reais.
+    if (texturaComprimida.eh(nome)) {
+      const previa = await texturaComprimida.previaDoCaminho(caminho, 1800);
+      const img = document.createElement('img');
+      img.src = previa.dataUrl;
+      img.alt = nome;
+      corpoEl.replaceChildren(img);
+      return { largura: previa.largura, altura: previa.altura };
+    }
+
     // O host devolve bytes já redimensionados: funciona com PSD, EXR, TIFF, SVG...
     const resposta = await call('fs.preview', { caminho, max: 1800 });
     if (!resposta?.dados) {
       corpoEl.replaceChildren(placeholder(t('preview.semPreview')));
-      return;
+      return null;
     }
 
     const img = document.createElement('img');
     img.src = `data:${resposta.mime};base64,${resposta.dados}`;
     img.alt = nome;
     corpoEl.replaceChildren(img);
+    return null;
   } catch {
     corpoEl.replaceChildren(placeholder(t('preview.semPreview')));
+    return null;
   }
 }
 

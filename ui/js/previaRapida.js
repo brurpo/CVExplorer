@@ -18,6 +18,7 @@ import * as materiais from './materiais.js';
 import * as repeticaoTextura from './repeticaoTextura.js';
 import * as deslocamentoTextura from './deslocamentoTextura.js';
 import * as ajustesPrevia from './ajustesPrevia.js';
+import * as texturaComprimida from './texturaComprimida.js';
 import * as seletor from './seletor.js';
 import * as ui from './ui.js';
 import { CORES_CARTAO } from './coresCartao.js';
@@ -669,7 +670,16 @@ function prepararBarra() {
           inicial: atual?.caminho ?? '',
         });
         if (!escolha?.caminho) return;
-        await atual?.carregarHdri?.(escolha.caminho);
+
+        try {
+          await atual?.carregarHdri?.(escolha.caminho);
+        } catch (falha) {
+          // Arquivo que não é HDR (o "Mostrar todos" deixa escolher qualquer um): avisa
+          // e a cena atual continua na tela, em vez de trocar a prévia por um erro.
+          ui.toast(t('previa.hdriFalhou', { mensagem: falha?.message ?? '—' }), 'erro', 5000);
+          return;
+        }
+
         prepararBarra();
       } catch (erro) {
         falhou(erro);
@@ -752,11 +762,18 @@ async function abrirImagem(caminho, ignorarMaterial = false) {
     return null;
   }
 
-  const resposta = await call('fs.preview', { caminho, max: 3200 });
+  // .ktx2/.pkm: o host não decodifica textura comprimida, quem desenha é a interface.
+  let previa = null;
+  let resposta = null;
+  if (texturaComprimida.eh(ext)) {
+    previa = await texturaComprimida.previaDoCaminho(caminho, 3200);
+  } else {
+    resposta = await call('fs.preview', { caminho, max: 3200 });
+  }
 
   const img = document.createElement('img');
   img.className = 'previa-rapida-imagem';
-  img.src = `data:${resposta.mime};base64,${resposta.dados}`;
+  img.src = previa ? previa.dataUrl : `data:${resposta.mime};base64,${resposta.dados}`;
   img.alt = fmt.nomearArquivo(caminho);
   raiz().replaceChildren(img);
 
@@ -886,8 +903,11 @@ async function abrirAmbiente(caminho) {
   // um formato que o three.js abra sem achatar os realces.
   const ehHdri = ext === 'hdr' || ext === 'exr' || ext === 'tx';
 
+  // Textura comprimida também vira panorama, mas decodificada na interface.
+  const comprimida = texturaComprimida.eh(ext);
+
   // Guarda o que precisa antes de `iniciarCena` trocar o `atual`.
-  const dados = ehHdri
+  const dados = ehHdri || comprimida
     ? null
     : await call('fs.preview', { caminho, max: 3200 });
 
@@ -901,6 +921,10 @@ async function abrirAmbiente(caminho) {
         const preparado = await call('fs.hdriUrl', { caminho });
         if (!preparado?.url) throw new Error(t('previa.semHdr'));
         textura = await ambiente.carregarHdri(preparado.url, preparado.extensao);
+      } else if (comprimida) {
+        const { canvas } = await texturaComprimida.abrirDoCaminho(caminho, 3200);
+        textura = new THREE.Texture(canvas);
+        textura.needsUpdate = true;
       } else {
         textura = await new THREE.TextureLoader().loadAsync(`data:${dados.mime};base64,${dados.dados}`);
       }
